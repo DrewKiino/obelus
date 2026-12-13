@@ -1,0 +1,8 @@
+[package]
+name = "obelus_fixtures"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "obelus-fixtures"
+path = "src/main.rs"

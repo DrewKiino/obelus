@@ -2,6 +2,7 @@ pub mod api;
 pub mod cli;
 pub mod common;
 pub mod domain;
+pub mod infra;
 pub mod service;
 pub mod state;
 

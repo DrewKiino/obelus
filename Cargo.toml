@@ -1,3 +1,7 @@
+[workspace]
+members = ["fixtures"]
+resolver = "2"
+
 [package]
 name = "obelus"
 version = "0.1.0"
