@@ -1,0 +1,41 @@
+#working-copy .ob-add { color: var(--verdigris); }
+#working-copy .ob-del { color: var(--rubric); }
+
+.ob-tree-list { padding: 6px 0; }
+.ob-tree-problem { padding: 0 16px; font-size: 11.5px; color: var(--rubric); overflow-wrap: anywhere; }
+.ob-tree-problem:empty { display: none; }
+.ob-tree-problem:not(:empty) { padding-bottom: 8px; }
+
+.ob-tn { --level: 0; position: relative; display: flex; align-items: baseline; gap: 7px; min-height: 22px; padding: 2px 14px 2px calc(26px + var(--level) * 18px); font-size: 12px; background-image: repeating-linear-gradient(90deg, #E4E4E4 0 1px, transparent 1px 18px); background-size: calc(var(--level) * 18px) 100%; background-position: 15px 0; background-repeat: no-repeat; }
+.ob-tn.is-parent::before { content: ""; position: absolute; top: 7px; left: calc(12px + var(--level) * 18px); width: 5px; height: 5px; border: solid var(--ink-2); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.ob-tn.is-parent.is-folded::before { top: 9px; transform: rotate(-45deg); }
+.ob-tn.is-dir { cursor: default; }
+
+.ob-cb { flex: none; width: 13px; height: 13px; border-radius: 3px; border: 1.5px solid #B9B9B6; position: relative; top: 2px; background: var(--sheet); }
+.ob-cb.is-on { background: var(--ink); border-color: var(--ink); }
+.ob-cb.is-on::after { content: ""; position: absolute; left: 3.5px; top: 0.5px; width: 3px; height: 6.5px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.ob-cb.is-mixed { background: var(--ink); border-color: var(--ink); }
+.ob-cb.is-mixed::after { content: ""; position: absolute; left: 2px; top: 4.25px; width: 6px; height: 1.5px; background: #fff; }
+
+.ob-tn-kind { flex: none; font-family: "Ob Mono", monospace; font-size: 10.5px; color: var(--ink-3); }
+.ob-tn-kind:empty { display: none; }
+.ob-tn-nm { flex: 1; min-width: 0; font-family: "Ob Mono", monospace; font-size: 11.5px; line-height: 18px; overflow-wrap: anywhere; color: var(--ink); }
+.ob-tn-was { display: block; font-size: 10.5px; font-weight: 400; color: var(--ink-3); line-height: 15px; }
+.ob-tn-at { flex: none; font-family: "Ob Mono", monospace; font-size: 10.5px; color: var(--ink-3); }
+.ob-tn.is-dir .ob-tn-nm, .ob-tn.is-file .ob-tn-nm { font-family: "Ob Sans", sans-serif; font-size: 12.5px; font-weight: 500; }
+.ob-tn.is-dir .ob-tn-nm { color: var(--ink-2); }
+.ob-tn.is-add .ob-tn-nm { color: var(--verdigris); }
+.ob-tn.is-del .ob-tn-nm { color: var(--rubric); text-decoration: line-through; }
+
+#commit-box { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ob-field { display: block; border: 1px solid rgba(0,0,0,0.14); border-radius: 8px; padding: 6px 10px 8px; font-size: 12.5px; font-weight: 500; line-height: 1.35; background: var(--sheet); }
+.ob-field.is-body { font-weight: 400; color: var(--ink-2); font-size: 12px; }
+.ob-field-say { display: block; font-size: 10.5px; font-weight: 500; color: var(--ink-3); margin-bottom: 2px; }
+.ob-field-text { display: block; width: 100%; margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; line-height: inherit; resize: none; -webkit-user-select: text; user-select: text; cursor: text; }
+.ob-field.is-body .ob-field-text { height: 60px; }
+.ob-commit-row { display: flex; align-items: center; gap: 8px; }
+.ob-commit-row .ob-sub { margin-top: 0; }
+.ob-commit-row .ob-grow { align-self: auto; }
+.ob-btn { font-family: inherit; font-size: 12px; font-weight: 500; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--hair); background: var(--sheet); color: var(--ink); white-space: nowrap; }
+.ob-btn.is-main { background: var(--ink); color: var(--vellum); border-color: var(--ink); }
+.ob-btn:disabled { opacity: 0.4; }
