@@ -1,5 +1,5 @@
 help:
-	@echo "make run REPO=<path> | make view | make fixtures | make check"
+	@echo "make run REPO=<path> | make view | make fixtures | make check | make hidden REPO=<path>"
 
 view:
 	node scripts/view-build.mjs
@@ -13,4 +13,8 @@ fixtures:
 check:
 	cargo run -q -- check
 
-.PHONY: help view run fixtures check
+hidden: view
+	cargo build -q
+	perl -e 'alarm 10; exec @ARGV' ./target/debug/obelus --hidden $(REPO); true
+
+.PHONY: help view run fixtures check hidden
