@@ -1,5 +1,5 @@
 help:
-	@echo "make run REPO=<path> | make view | make fixtures"
+	@echo "make run REPO=<path> | make view | make fixtures | make check"
 
 view:
 	node scripts/view-build.mjs
@@ -10,4 +10,7 @@ run: view
 fixtures:
 	cargo run -q -p obelus_fixtures -- .out/fixtures
 
-.PHONY: help view run fixtures
+check:
+	cargo run -q -- check
+
+.PHONY: help view run fixtures check

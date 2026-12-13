@@ -6,6 +6,7 @@ use crate::state::AppState;
 
 const CALL_COMMAND: &str = "call";
 const WATCH_COMMAND: &str = "watch";
+const CHECK_COMMAND: &str = "check";
 const REPO_FLAG: &str = "--repo";
 const TIMED_FLAG: &str = "--timed";
 const EMPTY_ARGS: &str = "{}";
@@ -53,6 +54,7 @@ pub fn run(arguments: &[String]) -> Option<i32> {
     match rest.next() {
         Some(CALL_COMMAND) => {}
         Some(WATCH_COMMAND) => return Some(watch_and_print(rest.next().unwrap_or_default())),
+        Some(CHECK_COMMAND) => return Some(crate::check::run_checks(rest)),
         _ => return None,
     }
     let state = AppState::default();

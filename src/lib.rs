@@ -1,4 +1,5 @@
 pub mod api;
+pub mod check;
 pub mod cli;
 pub mod common;
 pub mod domain;
