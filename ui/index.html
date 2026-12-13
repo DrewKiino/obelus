@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Obelus</title>
+  <link rel="stylesheet" href="obelus.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div class="ob-page">
+    <header class="ob-bar" data-tauri-drag-region>
+      <div class="ob-brand" data-tauri-drag-region><div class="ob-tile">÷</div><div class="ob-word">Obelus</div></div>
+      <div class="ob-grow" data-tauri-drag-region></div>
+    </header>
+    <main class="ob-body">
+      <section class="ob-hist" id="history">
+        <div class="ob-col-head"><div class="ob-title">History</div><div class="ob-sub" id="history-sub"></div></div>
+        <div class="ob-col-list" id="history-list"></div>
+      </section>
+      <section class="ob-tree" id="working-copy">
+        <div class="ob-col-head"><div class="ob-title">Working copy</div><div class="ob-sub" id="working-copy-sub"></div></div>
+        <div class="ob-col-list" id="change-tree"></div>
+        <div class="ob-commit" id="commit-box"></div>
+      </section>
+      <section class="ob-code" id="diff-pane"></section>
+    </main>
+  </div>
+</body>
+</html>
