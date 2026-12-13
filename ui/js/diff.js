@@ -1,4 +1,5 @@
 import { call, onRepoChanged } from "./api.js";
+import { onOperationError, onStatus, operate } from "./tree.js";
 import { buildGeometry, FILE_HEAD_HEIGHT, HUNK_HEAD_HEIGHT, LINE_HEIGHT } from "./diff-geometry.js";
 import { rowStore } from "./diff-rows.js";
 import { findState } from "./diff-find.js";
@@ -21,6 +22,7 @@ export function mount(pane) {
   let sections = [];
   let geometry = buildGeometry([], layout);
   let headId = "";
+  let latestStatus = null;
   let reloadTicket = 0;
   let railTicket = 0;
   let drawQueued = false;
@@ -241,23 +243,17 @@ export function mount(pane) {
   }
 
   async function act(command, args) {
-    try {
-      await call(command, args);
-      await reload();
-    } catch (error) {
-      showToast(messageOf(error));
-    }
+    await operate(command, args);
+    await reload();
   }
 
-  async function stageFile(placed) {
-    try {
-      const status = await call("status");
-      const entry = status.entries.find((one) => one.path === placed.file.path);
-      if (!entry) throw new Error(`${placed.file.path} is not in the working copy status`);
-      await act(isStagedSection(placed.section) ? "unstage_file" : "stage_file", { snapshot: status.snapshot, entries: [entry.key] });
-    } catch (error) {
-      showToast(messageOf(error));
+  function stageFile(placed) {
+    const entry = latestStatus?.entries.find((one) => one.path === placed.file.path);
+    if (!entry) {
+      showToast(`${placed.file.path} is not in the working copy status`);
+      return;
     }
+    act(isStagedSection(placed.section) ? "unstage_file" : "stage_file", { snapshot: latestStatus.snapshot, entries: [entry.key] });
   }
 
   function discard(section, hunk) {
@@ -335,5 +331,11 @@ export function mount(pane) {
   });
   new ResizeObserver(queueDraw).observe(scroller);
   onRepoChanged(reload);
+  onStatus((status) => {
+    latestStatus = status;
+  });
+  onOperationError((message) => {
+    if (message) showToast(message);
+  });
   reload();
 }
