@@ -72,6 +72,8 @@ fn replaced_line(text: &str, line_number: usize, replacement: &str) -> String {
         .collect()
 }
 
+type FixtureBuilder = (&'static str, usize, fn(&Path) -> Fixture);
+
 struct Built {
     name: &'static str,
     expected_entries: usize,
@@ -248,7 +250,7 @@ fn main() {
     let parent = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| ".out/fixtures".to_string()));
     fs::create_dir_all(&parent).expect("fixtures folder made");
     let parent = parent.canonicalize().expect("fixtures folder resolves");
-    let builders: [(&'static str, usize, fn(&Path) -> Fixture); 15] = [
+    let builders: [FixtureBuilder; 15] = [
         ("multiple-hunks", 1, multiple_hunks),
         ("new-file", 1, new_file),
         ("deleted-file", 1, deleted_file),
