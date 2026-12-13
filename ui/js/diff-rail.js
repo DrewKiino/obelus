@@ -6,25 +6,23 @@ const MIN_THUMB_PX = 18;
 
 const percent = (fraction) => `${(fraction * 100).toFixed(4)}%`;
 
-function changeRuns(geometry, layout, rowsBySection) {
-  const hunks = new Map();
-  for (const file of geometry.files) for (const placed of file.hunks) hunks.set(`${file.section.view}:${placed.hunk.key}`, placed);
-  const runs = [];
-  for (const { section, rows } of rowsBySection) {
-    for (const row of rows) {
-      if (row.kind !== "line" || (row.lineKind !== "added" && row.lineKind !== "deleted")) continue;
-      const placed = hunks.get(`${section.view}:${row.hunk}`);
-      if (!placed) continue;
-      const index = layout === "split" ? row.splitRow : row.row;
-      const top = (placed.linesY + (index - placed.firstRow) * LINE_HEIGHT) / geometry.height;
-      const bottom = top + LINE_HEIGHT / geometry.height;
-      const kind = row.lineKind === "added" ? "is-add" : "is-del";
-      const last = runs.findLast((run) => run.kind === kind);
-      if (last && top - last.bottom <= MERGE_FRACTION) last.bottom = Math.max(last.bottom, bottom);
-      else runs.push({ kind, top, bottom });
+function changeMarks(geometry) {
+  const isSplit = geometry.layout === "split";
+  const marks = [];
+  for (const file of geometry.files) {
+    for (const placed of file.hunks) {
+      for (const change of placed.hunk.changes) {
+        const index = isSplit ? change.splitRow : change.row;
+        const top = (placed.linesY + (index - placed.firstRow) * LINE_HEIGHT) / geometry.height;
+        const bottom = top + (change.rows * LINE_HEIGHT) / geometry.height;
+        const kind = change.kind === "added" ? "is-add" : "is-del";
+        const last = marks.findLast((mark) => mark.kind === kind);
+        if (last && top - last.bottom <= MERGE_FRACTION) last.bottom = Math.max(last.bottom, bottom);
+        else marks.push({ kind, top, bottom });
+      }
     }
   }
-  return runs;
+  return marks;
 }
 
 export function scrollRail({ jump }) {
@@ -50,7 +48,7 @@ export function scrollRail({ jump }) {
     pressed = false;
   });
 
-  function build(geometry, layout, rowsBySection) {
+  function build(geometry) {
     const made = [];
     if (geometry.height > 0) {
       for (const file of geometry.files.slice(1)) {
@@ -58,7 +56,7 @@ export function scrollRail({ jump }) {
         line.style.top = percent(file.y / geometry.height);
         made.push(line);
       }
-      for (const run of changeRuns(geometry, layout, rowsBySection)) {
+      for (const run of changeMarks(geometry)) {
         const tick = element("div", `ob-rail-tick ${run.kind}`);
         tick.style.top = percent(run.top);
         tick.style.height = percent(run.bottom - run.top);

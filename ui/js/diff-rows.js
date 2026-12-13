@@ -2,6 +2,7 @@ import { call } from "./api.js";
 
 export const WINDOW_ROWS = 200;
 const PARALLEL_WINDOWS = 8;
+const KEPT_WINDOWS = 16;
 
 const indexOf = (row, layout) => (layout === "split" ? row.splitRow : row.row);
 
@@ -21,7 +22,11 @@ export function rowStore({ loaded, failed }) {
           byIndex.get(index).push(row);
         }
         fetchedWindows += 1;
-        if (windows.get(key) === loading) windows.set(key, byIndex);
+        if (windows.get(key) === loading) {
+          windows.delete(key);
+          windows.set(key, byIndex);
+          dropOldWindows();
+        }
         loaded();
         return byIndex;
       })
@@ -35,10 +40,21 @@ export function rowStore({ loaded, failed }) {
     return loading;
   }
 
-  function rowsAt(view, layout, index) {
-    const held = fetchWindow(view, layout, Math.floor(index / WINDOW_ROWS));
-    return held instanceof Map ? held.get(index) ?? [] : null;
+  function dropOldWindows() {
+    const loadedKeys = [...windows.keys()].filter((key) => windows.get(key) instanceof Map);
+    for (const key of loadedKeys.slice(0, Math.max(0, loadedKeys.length - KEPT_WINDOWS))) windows.delete(key);
   }
+
+  function rowsAt(view, layout, index) {
+    const key = `${view}:${layout}:${Math.floor(index / WINDOW_ROWS)}`;
+    const held = fetchWindow(view, layout, Math.floor(index / WINDOW_ROWS));
+    if (!(held instanceof Map)) return null;
+    windows.delete(key);
+    windows.set(key, held);
+    return held.get(index) ?? [];
+  }
+
+  const heldRows = () => [...windows.values()].filter((held) => held instanceof Map).reduce((total, held) => total + [...held.values()].reduce((sum, rows) => sum + rows.length, 0), 0);
 
   function loadedRows(view, layout) {
     const rows = [];
@@ -63,5 +79,5 @@ export function rowStore({ loaded, failed }) {
     windows = new Map();
   }
 
-  return { rowsAt, loadedRows, everyRow, clear, fetched: () => fetchedWindows };
+  return { rowsAt, loadedRows, everyRow, clear, heldRows, fetched: () => fetchedWindows };
 }

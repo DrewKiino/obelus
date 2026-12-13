@@ -24,7 +24,6 @@ export function mount(pane) {
   let headId = "";
   let latestStatus = null;
   let reloadTicket = 0;
-  let railTicket = 0;
   let drawQueued = false;
   let confirming = null;
   let confirmTimer = 0;
@@ -111,24 +110,11 @@ export function mount(pane) {
     fitSpacer();
     pane.classList.toggle("is-split", layout === "split");
     bar.showLayout(layout, context);
-    rail.build(geometry, layout, []);
-    loadRail();
+    rail.build(geometry);
     empty.textContent = geometry.files.length ? "" : "No changes in the working copy";
     empty.hidden = geometry.files.length > 0;
     restore(anchor);
     queueDraw();
-  }
-
-  async function loadRail() {
-    const ticket = ++railTicket;
-    const shownGeometry = geometry;
-    try {
-      const rowsBySection = [];
-      for (const section of sections) rowsBySection.push({ section, rows: await store.everyRow(section.view, section.outline.totalRows) });
-      if (ticket === railTicket) rail.build(shownGeometry, shownGeometry.layout, rowsBySection);
-    } catch (error) {
-      rowsFailed(error);
-    }
   }
 
   async function reload() {
