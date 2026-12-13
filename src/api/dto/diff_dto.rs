@@ -30,6 +30,15 @@ pub struct RowsArgs {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChangeRunDto {
+    pub kind: LineKind,
+    pub row: u32,
+    pub split_row: u32,
+    pub rows: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HunkOutlineDto {
     pub key: HunkKey,
     pub row: u32,
@@ -41,6 +50,7 @@ pub struct HunkOutlineDto {
     pub context: String,
     pub split_row: u32,
     pub split_rows: u32,
+    pub changes: Vec<ChangeRunDto>,
 }
 
 #[derive(Serialize)]
