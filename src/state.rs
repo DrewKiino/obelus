@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::common::error::AppError;
+use crate::domain::commit::Commit;
 use crate::domain::diff::DiffView;
 use crate::domain::ids::{SnapshotId, ViewId};
 use crate::domain::repo::Repo;
@@ -41,11 +42,18 @@ impl StatusSnapshots {
     }
 }
 
+#[derive(Default)]
+pub struct HistoryCache {
+    pub refs_signature: Vec<u8>,
+    pub commits: Vec<Commit>,
+}
+
 #[derive(Clone, Default)]
 pub struct AppState {
     pub repo: Arc<Mutex<Option<Repo>>>,
     pub status: Arc<Mutex<StatusSnapshots>>,
     pub views: Arc<Mutex<DiffViews>>,
+    pub history: Arc<Mutex<HistoryCache>>,
 }
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -61,6 +69,7 @@ impl AppState {
         *held(&self.repo) = Some(repo);
         *held(&self.status) = StatusSnapshots::default();
         *held(&self.views) = DiffViews::default();
+        *held(&self.history) = HistoryCache::default();
     }
 
     pub fn status(&self) -> MutexGuard<'_, StatusSnapshots> {
@@ -69,5 +78,9 @@ impl AppState {
 
     pub fn views(&self) -> MutexGuard<'_, DiffViews> {
         held(&self.views)
+    }
+
+    pub fn history(&self) -> MutexGuard<'_, HistoryCache> {
+        held(&self.history)
     }
 }

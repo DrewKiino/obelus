@@ -25,6 +25,13 @@ pub struct CommitDto {
     pub graph: GraphRow,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryDto {
+    pub total: u32,
+    pub commits: Vec<CommitDto>,
+}
+
 impl From<&Commit> for CommitDto {
     fn from(commit: &Commit) -> Self {
         CommitDto {
