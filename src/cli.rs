@@ -5,6 +5,7 @@ use crate::common::error::AppError;
 use crate::state::AppState;
 
 const CALL_COMMAND: &str = "call";
+const WATCH_COMMAND: &str = "watch";
 const REPO_FLAG: &str = "--repo";
 const TIMED_FLAG: &str = "--timed";
 const EMPTY_ARGS: &str = "{}";
@@ -32,10 +33,27 @@ fn timed_dispatch(state: &AppState, command: &str, args_json: &str, timed: bool)
     printed(command, answer, took)
 }
 
+fn watch_and_print(path: &str) -> i32 {
+    let state = AppState::default();
+    let open_args = serde_json::json!({ "path": path }).to_string();
+    if !timed_dispatch(&state, "open_repo", &open_args, false) {
+        return 1;
+    }
+    state.listen_for_changes(std::sync::Arc::new(|areas| {
+        let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        println!("{} {}", since_epoch.as_millis(), serde_json::to_string(&areas).unwrap_or_default());
+    }));
+    loop {
+        std::thread::park();
+    }
+}
+
 pub fn run(arguments: &[String]) -> Option<i32> {
     let mut rest = arguments.iter().skip(1).map(String::as_str).peekable();
-    if rest.next() != Some(CALL_COMMAND) {
-        return None;
+    match rest.next() {
+        Some(CALL_COMMAND) => {}
+        Some(WATCH_COMMAND) => return Some(watch_and_print(rest.next().unwrap_or_default())),
+        _ => return None,
     }
     let state = AppState::default();
     let timed = rest.next_if_eq(&TIMED_FLAG).is_some();

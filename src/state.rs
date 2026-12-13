@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::common::error::AppError;
 use crate::domain::commit::Commit;
@@ -7,6 +7,7 @@ use crate::domain::diff::DiffView;
 use crate::domain::ids::{SnapshotId, ViewId};
 use crate::domain::repo::Repo;
 use crate::domain::status::StatusSnapshot;
+use crate::infra::watcher::{watch, ChangeArea, RepoWatcher};
 
 const HELD_VIEWS: u32 = 4;
 
@@ -48,12 +49,16 @@ pub struct HistoryCache {
     pub commits: Vec<Commit>,
 }
 
+pub type ChangeListener = Arc<dyn Fn(Vec<ChangeArea>) + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub struct AppState {
     pub repo: Arc<Mutex<Option<Repo>>>,
     pub status: Arc<Mutex<StatusSnapshots>>,
     pub views: Arc<Mutex<DiffViews>>,
     pub history: Arc<Mutex<HistoryCache>>,
+    pub watcher: Arc<Mutex<Option<RepoWatcher>>>,
+    pub change_listener: Arc<OnceLock<ChangeListener>>,
 }
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -70,6 +75,23 @@ impl AppState {
         *held(&self.status) = StatusSnapshots::default();
         *held(&self.views) = DiffViews::default();
         *held(&self.history) = HistoryCache::default();
+        self.start_watching();
+    }
+
+    pub fn listen_for_changes(&self, listener: ChangeListener) {
+        if self.change_listener.set(listener).is_ok() {
+            self.start_watching();
+        }
+    }
+
+    fn start_watching(&self) {
+        let Some(listener) = self.change_listener.get().cloned() else { return };
+        let Some(repo) = held(&self.repo).clone() else { return };
+        let started = watch(&repo.root, &repo.git_dir, move |areas| listener(areas));
+        match started {
+            Ok(watcher) => *held(&self.watcher) = Some(watcher),
+            Err(error) => eprintln!("obelus: {error}"),
+        }
     }
 
     pub fn status(&self) -> MutexGuard<'_, StatusSnapshots> {
