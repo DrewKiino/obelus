@@ -1,10 +1,55 @@
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 use serde_json::Value;
 
+use crate::api::{diff, history, repo, stage, status};
 use crate::common::error::AppError;
+use crate::service::stage_service::PatchAction;
 use crate::state::AppState;
 
-pub fn dispatch(_state: &AppState, command: &str, _args_json: &str) -> Result<Value, AppError> {
-    Err(AppError::NotFound(format!("command {command}")))
+pub const COMMANDS: [&str; 15] = [
+    "open_repo",
+    "status",
+    "diff_outline",
+    "diff_rows",
+    "stage_file",
+    "unstage_file",
+    "stage_hunk",
+    "unstage_hunk",
+    "discard_hunk",
+    "stage_lines",
+    "unstage_lines",
+    "discard_lines",
+    "undo_discard",
+    "commit",
+    "history",
+];
+
+fn answered<A: DeserializeOwned, T: Serialize>(args_json: &str, handler: impl FnOnce(A) -> Result<T, AppError>) -> Result<Value, AppError> {
+    let args = serde_json::from_str(args_json).map_err(|error| AppError::Invalid(format!("arguments: {error}")))?;
+    let answer = handler(args)?;
+    serde_json::to_value(answer).map_err(|error| AppError::Invalid(format!("answer: {error}")))
+}
+
+pub fn dispatch(state: &AppState, command: &str, args_json: &str) -> Result<Value, AppError> {
+    match command {
+        "open_repo" => answered(args_json, |args| repo::open_repo(state, args)),
+        "status" => answered(args_json, |args| status::status(state, args)),
+        "diff_outline" => answered(args_json, |args| diff::diff_outline(state, args)),
+        "diff_rows" => answered(args_json, |args| diff::diff_rows(state, args)),
+        "stage_file" => answered(args_json, |args| status::stage_file(state, args)),
+        "unstage_file" => answered(args_json, |args| status::unstage_file(state, args)),
+        "stage_hunk" => answered(args_json, |args| stage::hunk(state, PatchAction::Stage, args)),
+        "unstage_hunk" => answered(args_json, |args| stage::hunk(state, PatchAction::Unstage, args)),
+        "discard_hunk" => answered(args_json, |args| stage::hunk(state, PatchAction::Discard, args)),
+        "stage_lines" => answered(args_json, |args| stage::lines(state, PatchAction::Stage, args)),
+        "unstage_lines" => answered(args_json, |args| stage::lines(state, PatchAction::Unstage, args)),
+        "discard_lines" => answered(args_json, |args| stage::lines(state, PatchAction::Discard, args)),
+        "undo_discard" => answered(args_json, |args| stage::undo_discard(state, args)),
+        "commit" => answered(args_json, |args| stage::commit(state, args)),
+        "history" => answered(args_json, |args| history::history(state, args)),
+        _ => Err(AppError::NotFound(format!("command {command}"))),
+    }
 }
 
 #[tauri::command]

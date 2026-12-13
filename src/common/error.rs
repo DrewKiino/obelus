@@ -8,6 +8,9 @@ pub enum AppError {
     NotFound(String),
     Invalid(String),
     Git(String),
+    NoRepo,
+    Stale(String),
+    NotBuilt { command: &'static str, lane: &'static str },
 }
 
 impl AppError {
@@ -16,6 +19,9 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::Invalid(_) => "invalid",
             AppError::Git(_) => "git",
+            AppError::NoRepo => "no_repo",
+            AppError::Stale(_) => "stale",
+            AppError::NotBuilt { .. } => "not_built",
         }
     }
 }
@@ -26,6 +32,9 @@ impl fmt::Display for AppError {
             AppError::NotFound(message) => write!(formatter, "not found: {message}"),
             AppError::Invalid(message) => write!(formatter, "{message}"),
             AppError::Git(message) => write!(formatter, "git: {message}"),
+            AppError::NoRepo => write!(formatter, "no repository is open"),
+            AppError::Stale(message) => write!(formatter, "stale: {message}"),
+            AppError::NotBuilt { command, lane } => write!(formatter, "{command} is not built yet (lane {lane})"),
         }
     }
 }
