@@ -1,4 +1,4 @@
-use crate::api::dto::diff_dto::{FileOutlineDto, HunkOutlineDto, OutlineArgs, OutlineDto, RowDto, RowKind, RowLayout, RowsArgs};
+use crate::api::dto::diff_dto::{ChangeRunDto, FileOutlineDto, HunkOutlineDto, OutlineArgs, OutlineDto, RowDto, RowKind, RowLayout, RowsArgs};
 use crate::common::error::AppError;
 use crate::domain::diff::{DiffFile, DiffView, Hunk, Line, LineKind};
 use crate::domain::ids::ViewId;
@@ -246,6 +246,21 @@ fn line_count(file: &DiffFile, kind: LineKind) -> u32 {
     file.lines.iter().filter(|line| line.kind == kind).count() as u32
 }
 
+fn change_runs(lines: &[Line], layout: &HunkLayout, first_row: u32, first_split_row: u32) -> Vec<ChangeRunDto> {
+    let mut runs: Vec<ChangeRunDto> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if line.kind != LineKind::Added && line.kind != LineKind::Deleted {
+            continue;
+        }
+        let row = first_row + index as u32;
+        match runs.last_mut() {
+            Some(run) if run.kind == line.kind && run.row + run.rows == row => run.rows += 1,
+            _ => runs.push(ChangeRunDto { kind: line.kind, row, split_row: first_split_row + layout.split_offset(index), rows: 1 }),
+        }
+    }
+    runs
+}
+
 fn outline(view: &DiffView) -> OutlineDto {
     let mut row = 0;
     let mut split_row = 0;
@@ -275,6 +290,7 @@ fn outline(view: &DiffView) -> OutlineDto {
                         context: display_text(&hunk.context),
                         split_row,
                         split_rows,
+                        changes: change_runs(hunk_lines(file, hunk), &layout, row + 1, split_row + 1),
                     };
                     row += rows;
                     split_row += split_rows;
