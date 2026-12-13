@@ -100,9 +100,15 @@ export function mount(pane) {
     scroller.scrollTop = rowY !== null && anchor.row.file === file.file.key ? rowY + anchor.rowOffset : file.y + Math.min(anchor.offset, file.end - file.y - 1);
   }
 
+  function fitSpacer() {
+    const lastFile = geometry.files.at(-1);
+    const roomForLastFile = lastFile ? Math.max(0, scroller.clientHeight - (lastFile.end - lastFile.y)) : 0;
+    spacer.style.height = `${geometry.height + roomForLastFile}px`;
+  }
+
   function relayout(anchor) {
     geometry = buildGeometry(sections, layout);
-    spacer.style.height = `${geometry.height}px`;
+    fitSpacer();
     pane.classList.toggle("is-split", layout === "split");
     bar.showLayout(layout, context);
     rail.build(geometry, layout, []);
@@ -211,6 +217,7 @@ export function mount(pane) {
 
   function draw() {
     drawQueued = false;
+    fitSpacer();
     const top = scroller.scrollTop;
     const height = scroller.clientHeight;
     visibleRows = new Map();
@@ -233,7 +240,7 @@ export function mount(pane) {
       hunkContext: topHunk && topHunk.file === topFile?.file ? topHunk.hunk.context : "",
       sideLabels: topFile && isStagedSection(topFile.section) ? [["HEAD", headId], ["Staged", ""]] : [["Staged", ""], ["Working copy", ""]]
     });
-    rail.showView(top, height, geometry.height);
+    rail.showView(top, height, parseFloat(spacer.style.height));
   }
 
   function queueDraw() {
