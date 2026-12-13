@@ -10,12 +10,22 @@ pub struct OutlineArgs {
     pub request: DiffRequest,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RowLayout {
+    #[default]
+    Unified,
+    Split,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RowsArgs {
     pub view: ViewId,
     pub from: u32,
     pub count: u32,
+    #[serde(default)]
+    pub layout: RowLayout,
 }
 
 #[derive(Serialize)]
@@ -29,6 +39,8 @@ pub struct HunkOutlineDto {
     pub new_start: u32,
     pub new_count: u32,
     pub context: String,
+    pub split_row: u32,
+    pub split_rows: u32,
 }
 
 #[derive(Serialize)]
@@ -45,6 +57,7 @@ pub struct FileOutlineDto {
     pub additions: u32,
     pub deletions: u32,
     pub hunks: Vec<HunkOutlineDto>,
+    pub split_row: u32,
 }
 
 #[derive(Serialize)]
@@ -53,6 +66,7 @@ pub struct OutlineDto {
     pub view: ViewId,
     pub total_rows: u32,
     pub files: Vec<FileOutlineDto>,
+    pub split_total_rows: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -76,4 +90,5 @@ pub struct RowDto {
     pub new_no: Option<u32>,
     pub text: String,
     pub word_ranges: Vec<[u32; 2]>,
+    pub split_row: u32,
 }
