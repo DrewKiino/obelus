@@ -7,6 +7,8 @@ use crate::domain::ids::{SnapshotId, ViewId};
 use crate::domain::repo::Repo;
 use crate::domain::status::StatusSnapshot;
 
+const HELD_VIEWS: u32 = 4;
+
 #[derive(Default)]
 pub struct DiffViews {
     pub last_id: u32,
@@ -17,6 +19,12 @@ impl DiffViews {
     pub fn next_id(&mut self) -> ViewId {
         self.last_id += 1;
         ViewId(self.last_id)
+    }
+
+    pub fn hold(&mut self, view: DiffView) {
+        let oldest_kept = view.id.0.saturating_sub(HELD_VIEWS - 1);
+        self.held.retain(|id, _| id.0 >= oldest_kept);
+        self.held.insert(view.id, view);
     }
 }
 

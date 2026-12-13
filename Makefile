@@ -1,11 +1,11 @@
 help:
-	@echo "make run | make view | make fixtures"
+	@echo "make run REPO=<path> | make view | make fixtures"
 
 view:
 	node scripts/view-build.mjs
 
 run: view
-	cargo run
+	cargo run -- $(REPO)
 
 fixtures:
 	cargo run -q -p obelus_fixtures -- .out/fixtures

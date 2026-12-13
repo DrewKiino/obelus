@@ -8,9 +8,16 @@ pub mod state;
 
 use state::AppState;
 
-pub fn run() {
+pub fn run(repo_path: Option<&str>) {
+    let state = AppState::default();
+    if let Some(path) = repo_path {
+        match service::repo_service::open(path) {
+            Ok(repo) => state.set_repo(repo),
+            Err(error) => eprintln!("obelus: {error}"),
+        }
+    }
     tauri::Builder::default()
-        .manage(AppState::default())
+        .manage(state)
         .invoke_handler(tauri::generate_handler![api::commands::call])
         .run(tauri::generate_context!())
         .expect("the Obelus window opens");

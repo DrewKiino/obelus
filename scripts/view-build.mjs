@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,7 +7,7 @@ const esbuildVersion = "0.25.12";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceFolder = join(root, "ui");
 const outputFolder = join(root, "dist", "view");
-const copiedFiles = ["index.html", "obelus.css", "fonts"];
+const copiedFiles = readdirSync(sourceFolder).filter((file) => file !== "js");
 const entryScripts = ["main.js"];
 
 rmSync(outputFolder, { recursive: true, force: true });
