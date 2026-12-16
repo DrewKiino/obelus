@@ -59,7 +59,7 @@ pub struct LspServer {
     root: PathBuf,
     language_id: &'static str,
     opened: IndexMap<String, (i64, String)>,
-    symbols: IndexMap<String, (String, Vec<Function>)>,
+    symbols: IndexMap<String, (String, FileSymbols)>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -349,23 +349,31 @@ impl LspServer {
         path: &str,
         holder_name: &dyn Fn(&str) -> String,
     ) -> Result<Vec<Function>, PortError> {
+        Ok(self.file_symbols(path, holder_name)?.functions)
+    }
+
+    fn file_symbols(
+        &mut self,
+        path: &str,
+        holder_name: &dyn Fn(&str) -> String,
+    ) -> Result<FileSymbols, PortError> {
         let (uri, text) = self.sync(path)?;
-        if let Some((known, functions)) = self.symbols.get(path)
+        if let Some((known, symbols)) = self.symbols.get(path)
             && *known == text
         {
-            return Ok(functions.clone());
+            return Ok(symbols.clone());
         }
-        let symbols = self.request(
+        let found = self.request(
             "textDocument/documentSymbol",
             json!({"textDocument": {"uri": uri}}),
         )?;
-        let mut functions = Vec::new();
-        for symbol in symbols.as_array().into_iter().flatten() {
-            collect_functions(symbol, None, path, holder_name, &mut functions);
+        let mut symbols = FileSymbols::default();
+        for symbol in found.as_array().into_iter().flatten() {
+            collect_symbols(symbol, None, path, holder_name, &mut symbols);
         }
         self.symbols
-            .insert(path.to_string(), (text, functions.clone()));
-        Ok(functions)
+            .insert(path.to_string(), (text, symbols.clone()));
+        Ok(symbols)
     }
 
     pub fn calls(
@@ -422,29 +430,53 @@ impl LspServer {
             name_line,
             name_column: column_of(&item["selectionRange"]["start"]),
         };
-        if absolute.starts_with(&self.root)
-            && let Some(known) = self
-                .functions(&path, holder_name)?
-                .into_iter()
-                .find(|function| function.name_line == name_line)
+        if !absolute.starts_with(&self.root) {
+            return Ok(target);
+        }
+        let symbols = self.file_symbols(&path, holder_name)?;
+        if let Some(known) = symbols
+            .functions
+            .into_iter()
+            .find(|function| function.name_line == name_line)
         {
-            target = known;
+            return Ok(known);
+        }
+        if target.container.is_none() {
+            target.container = symbols
+                .holders
+                .into_iter()
+                .filter(|holder| (holder.first_line..=holder.last_line).contains(&name_line))
+                .min_by_key(|holder| holder.last_line - holder.first_line)
+                .map(|holder| holder.name);
         }
         Ok(target)
     }
 }
 
-fn collect_functions(
+#[derive(Clone, Default)]
+struct Holder {
+    name: String,
+    first_line: u32,
+    last_line: u32,
+}
+
+#[derive(Clone, Default)]
+struct FileSymbols {
+    functions: Vec<Function>,
+    holders: Vec<Holder>,
+}
+
+fn collect_symbols(
     symbol: &Value,
     holder: Option<&str>,
     path: &str,
     holder_name: &dyn Fn(&str) -> String,
-    out: &mut Vec<Function>,
+    out: &mut FileSymbols,
 ) {
     let kind = symbol["kind"].as_u64().unwrap_or(0);
     let name = symbol["name"].as_str().unwrap_or_default();
     if SYMBOL_FUNCTION_KINDS.contains(&kind) {
-        out.push(Function {
+        out.functions.push(Function {
             name: name.to_string(),
             container: holder.map(str::to_string),
             path: path.to_string(),
@@ -455,12 +487,17 @@ fn collect_functions(
         });
     }
     let next_holder = if SYMBOL_HOLDER_KINDS.contains(&kind) {
+        out.holders.push(Holder {
+            name: holder_name(name),
+            first_line: line_of(&symbol["range"]["start"]),
+            last_line: line_of(&symbol["range"]["end"]),
+        });
         Some(holder_name(name))
     } else {
         holder.map(str::to_string)
     };
     for child in symbol["children"].as_array().into_iter().flatten() {
-        collect_functions(child, next_holder.as_deref(), path, holder_name, out);
+        collect_symbols(child, next_holder.as_deref(), path, holder_name, out);
     }
 }
 
