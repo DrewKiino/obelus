@@ -7,8 +7,8 @@ use crate::adapters::changes::FileChanges;
 use crate::adapters::git::GitRepos;
 use crate::adapters::language::LanguageServers;
 use crate::adapters::store::SqliteStore;
-use crate::socket;
 use crate::watching::{Ports, Shown, Watching};
+use crate::{login_path, socket};
 
 const WATCHES_CHANGED: &str = "watches-changed";
 
@@ -49,6 +49,7 @@ fn open_watching(home: &Path, handle: tauri::AppHandle) -> Result<Watching, Stri
 
 pub fn run() -> Result<(), String> {
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
+    login_path::adopt();
     tauri::Builder::default()
         .setup(move |app| {
             let watching = open_watching(Path::new(&home), app.handle().clone())?;

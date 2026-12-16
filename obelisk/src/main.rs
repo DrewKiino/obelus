@@ -1,5 +1,6 @@
 mod adapters;
 mod app;
+mod login_path;
 mod socket;
 mod watching;
 
