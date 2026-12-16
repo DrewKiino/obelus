@@ -39,6 +39,7 @@ pub struct ServerSpec {
 pub enum Readiness {
     Quiescent,
     Initialized,
+    Synchronized,
 }
 
 #[derive(Default)]
@@ -240,6 +241,9 @@ impl LspServer {
         };
         server.initialize(&spec)?;
         server.wait_ready(spec.ready)?;
+        if spec.ready == Readiness::Synchronized {
+            server.synchronize()?;
+        }
         Ok(server)
     }
 
@@ -281,7 +285,7 @@ impl LspServer {
             }
             let ready = match readiness {
                 Readiness::Quiescent => state.quiescent,
-                Readiness::Initialized => true,
+                Readiness::Initialized | Readiness::Synchronized => true,
             };
             if ready {
                 return Ok(());
@@ -296,6 +300,11 @@ impl LspServer {
             &json!({"jsonrpc": "2.0", "method": method, "params": params}),
         )
         .map_err(PortError)
+    }
+
+    pub fn synchronize(&mut self) -> Result<(), PortError> {
+        self.request("workspace/synchronize", json!({"index": true}))
+            .map(|_| ())
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, PortError> {
