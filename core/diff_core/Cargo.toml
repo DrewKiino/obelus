@@ -1,0 +1,21 @@
+[package]
+name = "diff_core"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "diff_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "obelisk"
+path = "src/bin/obelisk.rs"
+
+[dependencies]
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+indexmap = { version = "2", features = ["serde"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ttf-parser = "0.25"

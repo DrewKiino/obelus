@@ -1,5 +1,5 @@
 [workspace]
-members = ["fixtures"]
+members = ["fixtures", "core/diff_core"]
 resolver = "2"
 
 [package]
