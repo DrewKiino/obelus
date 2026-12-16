@@ -1,0 +1,65 @@
+use std::path::{Path, PathBuf};
+
+use diff_core::{Call, Function, Language, PortError};
+use serde_json::json;
+
+use super::lsp::{LspServer, Readiness, ServerSpec};
+
+const EXTENSIONS: [&str; 2] = [".kt", ".kts"];
+
+pub struct Kotlin {
+    folder: PathBuf,
+    server: Option<LspServer>,
+}
+
+fn holder_name(symbol: &str) -> String {
+    symbol.to_string()
+}
+
+fn language_id(_path: &str) -> &'static str {
+    "kotlin"
+}
+
+impl Kotlin {
+    pub fn new(folder: &Path) -> Kotlin {
+        Kotlin {
+            folder: folder.to_path_buf(),
+            server: None,
+        }
+    }
+
+    fn server(&mut self) -> Result<&mut LspServer, PortError> {
+        if self.server.is_none() {
+            self.server = Some(LspServer::start(
+                &self.folder,
+                ServerSpec {
+                    language_id,
+                    command: vec!["kotlin-lsp".into(), "--stdio".into()],
+                    initialization_options: json!({}),
+                    ready: Readiness::Imported,
+                },
+            )?);
+        }
+        self.server
+            .as_mut()
+            .ok_or_else(|| PortError("the Kotlin language server is not running".into()))
+    }
+}
+
+impl Language for Kotlin {
+    fn name(&self) -> &'static str {
+        "kotlin"
+    }
+
+    fn owns(&self, path: &str) -> bool {
+        EXTENSIONS.iter().any(|extension| path.ends_with(extension))
+    }
+
+    fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {
+        self.server()?.functions(path, &holder_name)
+    }
+
+    fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError> {
+        self.server()?.calls(function, &holder_name)
+    }
+}

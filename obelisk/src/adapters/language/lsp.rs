@@ -40,12 +40,14 @@ pub enum Readiness {
     Quiescent,
     Initialized,
     Synchronized,
+    Imported,
 }
 
 #[derive(Default)]
 struct ServerState {
     dead: Option<String>,
     quiescent: bool,
+    imported: Option<Result<(), String>>,
     active_progress: IndexSet<String>,
     progress_seen: bool,
 }
@@ -125,6 +127,29 @@ fn note_notification(state: &(Mutex<ServerState>, Condvar), method: &str, params
     match method {
         "experimental/serverStatus" => {
             state.quiescent = params["quiescent"].as_bool().unwrap_or(false);
+        }
+        "intellij/workspaceImportState" if params["phase"] == "FINISHED" => {
+            let failed: Vec<String> = params["folders"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|folder| folder["status"] != "SUCCESS")
+                .map(|folder| {
+                    format!(
+                        "{} ({})",
+                        folder["folderUri"].as_str().unwrap_or_default(),
+                        folder["status"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect();
+            state.imported = Some(if failed.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the language server could not import {}",
+                    failed.join(", ")
+                ))
+            });
         }
         "$/progress" => {
             let token = params["token"].to_string();
@@ -286,6 +311,11 @@ impl LspServer {
             let ready = match readiness {
                 Readiness::Quiescent => state.quiescent,
                 Readiness::Initialized | Readiness::Synchronized => true,
+                Readiness::Imported => match &state.imported {
+                    Some(Ok(())) => true,
+                    Some(Err(reason)) => return Err(PortError(reason.clone())),
+                    None => false,
+                },
             };
             if ready {
                 return Ok(());
