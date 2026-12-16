@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::sync::LazyLock;
 
 const DICTIONARY: &str = include_str!("../assets/ste-dictionary.tsv");
+const CUSTOM_WORDS: &str = include_str!("../assets/custom-words.tsv");
 const LONGEST_PHRASE_WORDS: usize = 20;
 const SENTENCE_ENDS: [char; 4] = ['.', ':', '!', '?'];
 
@@ -112,7 +113,7 @@ impl Lexicon {
     }
 
     pub fn approved() -> Lexicon {
-        Lexicon::from_tables(&[DICTIONARY])
+        Lexicon::from_tables(&[DICTIONARY, CUSTOM_WORDS])
     }
 
     pub fn approved_words(&self) -> String {
