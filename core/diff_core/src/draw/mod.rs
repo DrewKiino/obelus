@@ -1,5 +1,4 @@
 mod canvas;
-mod contract;
 mod overview;
 mod sequence;
 mod style;
@@ -13,7 +12,7 @@ use canvas::{Anchor, Canvas, TextAt, n};
 use style::{LEGEND_ORDER, NOTE_BACKGROUND, status_class, status_word};
 use text::{Weight, esc, esc_attr, rich, rich_width, sans_width};
 
-use crate::sequences::{Contract, Sequence, Sequences, Status};
+use crate::sequences::{Sequence, Sequences, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fonts {
@@ -154,17 +153,6 @@ fn draw_overview(facts: &Sequences) -> Option<Drawn> {
     }))
 }
 
-fn draw_contract(facts: &Sequences, contract: &Contract) -> Drawn {
-    let laid = contract::layout(facts, contract);
-    compose(Body {
-        canvas: laid.canvas,
-        width: laid.width,
-        height: laid.height,
-        chips: None,
-        alt: &laid.aria,
-    })
-}
-
 fn draw_sequence(sequence: &Sequence) -> Drawn {
     let laid = sequence::layout(sequence);
     compose(Body {
@@ -177,14 +165,7 @@ fn draw_sequence(sequence: &Sequence) -> Drawn {
 }
 
 fn sequence_heading(sequence: &Sequence) -> String {
-    if sequence.keeps_a_value() {
-        format!("{}: {}", sequence.name, sequence.end)
-    } else {
-        format!(
-            "{}: from {} to {}",
-            sequence.name, sequence.trigger, sequence.end
-        )
-    }
+    format!("`{}` at {}", sequence.name, sequence.entry)
 }
 
 fn titled_parts(facts: &Sequences) -> Vec<(String, Drawn)> {
@@ -197,11 +178,8 @@ fn titled_parts(facts: &Sequences) -> Vec<(String, Drawn)> {
         .iter()
         .filter(|sequence| sequence.added)
         .chain(facts.sequences.iter().filter(|sequence| !sequence.added));
-    for sequence in added_first {
+    for sequence in added_first.filter(|sequence| !sequence.events.is_empty()) {
         parts.push((sequence_heading(sequence), draw_sequence(sequence)));
-    }
-    for contract in &facts.contracts {
-        parts.push((contract.heading(), draw_contract(facts, contract)));
     }
     parts
 }
@@ -283,9 +261,6 @@ pub fn problems(facts: &Sequences) -> Vec<String> {
     let mut problems: Vec<String> = Vec::new();
     for sequence in &facts.sequences {
         problems.extend(sequence::unlisted_lifelines(sequence));
-    }
-    for contract in &facts.contracts {
-        problems.extend(contract::unlisted_parts(contract));
     }
     let sequence_ids: IndexSet<&str> = facts.sequences.iter().map(|s| s.id.as_str()).collect();
     for row in &facts.overview.rows {

@@ -2,7 +2,7 @@ use indexmap::{IndexMap, IndexSet};
 
 use super::canvas::{Anchor, Canvas, TextAt};
 use super::style::status_class;
-use super::text::{Weight, esc, rich, rich_width, sans_width, without_backticks};
+use super::text::{Weight, esc, rich, rich_width, sans_width};
 use crate::sequences::{EdgeStyle, OverviewBox, OverviewEdge, OverviewRow, Sequences, Status};
 
 const OVERVIEW_WIDTH: f64 = 1090.0;
@@ -420,7 +420,7 @@ pub(super) fn layout(facts: &Sequences) -> Option<Laid> {
         canvas,
         width,
         height,
-        aria: overview_aria(facts, &order),
+        aria: overview_aria(&order),
         statuses: statuses.into_iter().collect(),
     })
 }
@@ -752,33 +752,7 @@ fn number_word(count: usize) -> String {
     }
 }
 
-fn overview_aria(facts: &Sequences, order: &[&str]) -> String {
+fn overview_aria(order: &[&str]) -> String {
     let plural = if order.len() == 1 { "" } else { "s" };
-    let head = format!("{} sequence{plural}.", number_word(order.len()));
-    let [top, middle, bottom] = order else {
-        return head;
-    };
-    let named = |id: &str| facts.sequences.iter().find(|s| s.id == id);
-    for value in &facts.shared_values {
-        let readers: IndexSet<&str> = value.read_by.iter().map(String::as_str).collect();
-        let expected: IndexSet<&str> = [*top, *bottom].into_iter().collect();
-        if value.written_by != *middle
-            || readers.len() != expected.len()
-            || !readers.iter().all(|r| expected.contains(r))
-        {
-            continue;
-        }
-        let (Some(writer), Some(first), Some(last)) = (named(middle), named(top), named(bottom))
-        else {
-            return head;
-        };
-        return format!(
-            "{head} {} at the top and {} at the bottom read the {} that {} keeps in the middle row.",
-            first.name,
-            last.name,
-            without_backticks(&value.name),
-            writer.trigger
-        );
-    }
-    head
+    format!("{} sequence{plural}.", number_word(order.len()))
 }

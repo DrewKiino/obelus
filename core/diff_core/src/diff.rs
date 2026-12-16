@@ -1,34 +1,28 @@
-use crate::Error;
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
-use std::process::Command;
 use std::sync::LazyLock;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Signal {
-    pub base: String,
-    pub head: String,
-    pub numstat: Vec<FileCount>,
-    pub lines: IndexMap<String, ChangedLines>,
-    pub moved: Vec<MovedLines>,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileKind {
+    Added,
+    #[default]
+    Modified,
+    Deleted,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct FileCount {
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChange {
     pub path: String,
-    pub added: u64,
-    pub removed: u64,
+    pub kind: FileKind,
+    pub added: Vec<u32>,
+    pub replacing: Vec<u32>,
+    pub removed: Vec<u32>,
+    pub removed_after: Vec<u32>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct ChangedLines {
-    pub added: Vec<u64>,
-    pub removed: Vec<u64>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovedLines {
     #[serde(rename = "ref")]
     pub reference: String,
@@ -36,14 +30,100 @@ pub struct MovedLines {
     pub to: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Read {
-    pub signal: Signal,
-    pub annotated: String,
+static HUNK_HEADER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap());
+
+impl FileChange {
+    pub fn added_file(path: &str, lines: usize) -> FileChange {
+        FileChange {
+            path: path.to_string(),
+            kind: FileKind::Added,
+            added: (1..=lines as u32).collect(),
+            ..FileChange::default()
+        }
+    }
+
+    pub fn touches(&self, first: u32, last: u32) -> bool {
+        let inside = |line: &u32| (first..=last).contains(line);
+        self.added.iter().any(inside) || self.removed_after.iter().any(inside)
+    }
+
+    pub fn added_all(&self, first: u32, last: u32) -> bool {
+        (first..=last).all(|line| self.added.binary_search(&line).is_ok())
+    }
+}
+
+fn path_after(line: &str, prefix: &str) -> Option<String> {
+    let path = line.strip_prefix(prefix)?;
+    if path == "/dev/null" {
+        return None;
+    }
+    Some(
+        path.strip_prefix("b/")
+            .or_else(|| path.strip_prefix("a/"))
+            .unwrap_or(path)
+            .to_string(),
+    )
+}
+
+pub fn parse_unified_zero(diff: &str) -> Vec<FileChange> {
+    let mut files: Vec<FileChange> = Vec::new();
+    let mut old_path: Option<String> = None;
+    for line in diff.lines() {
+        if line.starts_with("diff --git") {
+            old_path = None;
+            continue;
+        }
+        if line.starts_with("--- ") {
+            old_path = path_after(line, "--- ");
+            continue;
+        }
+        if line.starts_with("+++ ") {
+            let new_path = path_after(line, "+++ ");
+            let (path, kind) = match (&old_path, new_path) {
+                (None, Some(path)) => (path, FileKind::Added),
+                (Some(_), Some(path)) => (path, FileKind::Modified),
+                (Some(path), None) => (path.clone(), FileKind::Deleted),
+                (None, None) => continue,
+            };
+            files.push(FileChange {
+                path,
+                kind,
+                ..FileChange::default()
+            });
+            continue;
+        }
+        let Some(header) = HUNK_HEADER.captures(line) else {
+            continue;
+        };
+        let Some(file) = files.last_mut() else {
+            continue;
+        };
+        let number = |at: usize, default: u32| {
+            header
+                .get(at)
+                .and_then(|found| found.as_str().parse().ok())
+                .unwrap_or(default)
+        };
+        let old_start = number(1, 0);
+        let old_count = number(2, 1);
+        let new_start = number(3, 0);
+        let new_count = number(4, 1);
+        let added: Vec<u32> = (new_start..new_start + new_count).collect();
+        file.removed.extend(old_start..old_start + old_count);
+        if old_count > 0 && new_count == 0 {
+            file.removed_after.push(new_start.max(1));
+        }
+        if old_count > 0 {
+            file.replacing.extend(&added);
+        }
+        file.added.extend(added);
+    }
+    files
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Language {
+pub enum MoveSyntax {
     Swift,
     Kotlin,
 }
@@ -61,15 +141,13 @@ static STRING_LITERAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""(?:\\.|[^"\\])*""#).unwrap());
 static KOTLIN_LITERAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'"#).unwrap());
-static HUNK_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)").unwrap());
 
-impl Language {
-    pub fn of(path: &str) -> Option<Language> {
+impl MoveSyntax {
+    pub fn of(path: &str) -> Option<MoveSyntax> {
         if path.ends_with(".swift") {
-            Some(Language::Swift)
+            Some(MoveSyntax::Swift)
         } else if path.ends_with(".kt") || path.ends_with(".kts") {
-            Some(Language::Kotlin)
+            Some(MoveSyntax::Kotlin)
         } else {
             None
         }
@@ -77,129 +155,17 @@ impl Language {
 
     fn function(self) -> &'static Regex {
         match self {
-            Language::Swift => &SWIFT_FUNCTION,
-            Language::Kotlin => &KOTLIN_FUNCTION,
+            MoveSyntax::Swift => &SWIFT_FUNCTION,
+            MoveSyntax::Kotlin => &KOTLIN_FUNCTION,
         }
     }
 
     fn literals(self) -> &'static Regex {
         match self {
-            Language::Swift => &STRING_LITERAL,
-            Language::Kotlin => &KOTLIN_LITERAL,
+            MoveSyntax::Swift => &STRING_LITERAL,
+            MoveSyntax::Kotlin => &KOTLIN_LITERAL,
         }
     }
-}
-
-fn head_side_of_rename(raw: &str) -> String {
-    let Some(arrow) = raw.find(" => ") else {
-        return raw.to_string();
-    };
-    match (raw[..arrow].rfind('{'), raw[arrow..].find('}')) {
-        (Some(open), Some(close)) => {
-            let close = arrow + close;
-            let joined = format!(
-                "{}{}{}",
-                &raw[..open],
-                &raw[arrow + 4..close],
-                &raw[close + 1..]
-            );
-            joined.replace("//", "/")
-        }
-        _ => raw[arrow + 4..].to_string(),
-    }
-}
-
-pub fn parse_numstat(text: &str) -> Vec<FileCount> {
-    text.lines()
-        .filter_map(|line| {
-            let mut fields = line.splitn(3, '\t');
-            let added = fields.next()?;
-            let removed = fields.next()?;
-            let path = fields.next()?;
-            Some(FileCount {
-                path: head_side_of_rename(path),
-                added: added.parse().unwrap_or(0),
-                removed: removed.parse().unwrap_or(0),
-            })
-        })
-        .collect()
-}
-
-pub fn annotate(diff: &str) -> (IndexMap<String, ChangedLines>, String) {
-    let mut files: IndexMap<String, ChangedLines> = IndexMap::new();
-    let mut annotated: Vec<String> = Vec::new();
-    let mut current: Option<String> = None;
-    let mut removed_path = String::new();
-    let (mut old_no, mut new_no) = (0u64, 0u64);
-    let (mut old_left, mut new_left) = (0u64, 0u64);
-    for line in diff.lines() {
-        let in_hunk = old_left > 0 || new_left > 0;
-        if !in_hunk {
-            if line.starts_with("diff --git") {
-                current = None;
-                continue;
-            }
-            if let Some(path) = line.strip_prefix("--- ") {
-                removed_path = path.strip_prefix("a/").unwrap_or(path).to_string();
-                continue;
-            }
-            if let Some(path) = line.strip_prefix("+++ ") {
-                current = path.strip_prefix("b/").map(str::to_string);
-                match &current {
-                    Some(path) => {
-                        files.entry(path.clone()).or_default();
-                        annotated.push(format!("=== {path}"));
-                    }
-                    None => annotated.push(format!("=== {removed_path} (deleted at head)")),
-                }
-                continue;
-            }
-            if let Some(header) = HUNK_HEADER.captures(line) {
-                let number = |at: usize, default: u64| {
-                    header
-                        .get(at)
-                        .and_then(|found| found.as_str().parse().ok())
-                        .unwrap_or(default)
-                };
-                old_no = number(1, 0);
-                old_left = number(2, 1);
-                new_no = number(3, 0);
-                new_left = number(4, 1);
-                let context = header.get(5).map_or("", |found| found.as_str());
-                annotated.push(format!("@@ {}", context.trim()));
-                continue;
-            }
-            continue;
-        }
-        let body = line.get(1..).unwrap_or_default();
-        if line.starts_with('\\') {
-            continue;
-        }
-        if line.starts_with('+') {
-            new_left = new_left.saturating_sub(1);
-            if let Some(path) = &current {
-                files.entry(path.clone()).or_default().added.push(new_no);
-                annotated.push(format!("{new_no:>5} + {body}"));
-            }
-            new_no += 1;
-        } else if line.starts_with('-') {
-            old_left = old_left.saturating_sub(1);
-            if let Some(path) = &current {
-                files.entry(path.clone()).or_default().removed.push(old_no);
-                annotated.push(format!("  base{old_no:>4} - {body}"));
-            }
-            old_no += 1;
-        } else {
-            old_left = old_left.saturating_sub(1);
-            new_left = new_left.saturating_sub(1);
-            if current.is_some() {
-                annotated.push(format!("{new_no:>5}   {body}"));
-            }
-            old_no += 1;
-            new_no += 1;
-        }
-    }
-    (files, annotated.join("\n"))
 }
 
 fn selector(name: &str, params: &str) -> String {
@@ -218,7 +184,7 @@ fn selector(name: &str, params: &str) -> String {
     format!("{name}({labels})")
 }
 
-pub fn scopes(lines: &[String], language: Language) -> Vec<Option<String>> {
+pub fn scopes(lines: &[String], language: MoveSyntax) -> Vec<Option<String>> {
     let mut depth: i64 = 0;
     let mut stack: Vec<(String, i64)> = Vec::new();
     let mut out = Vec::with_capacity(lines.len());
@@ -346,7 +312,7 @@ pub fn moved_in(
     path: &str,
     base: &[String],
     head: &[String],
-    language: Language,
+    language: MoveSyntax,
 ) -> Vec<MovedLines> {
     let base_scope = scopes(base, language);
     let head_scope = scopes(head, language);
@@ -399,80 +365,4 @@ pub fn moved_in(
             to: run.to,
         })
         .collect()
-}
-
-fn git(repo: &Path, args: &[String]) -> Result<Option<String>, Error> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .map_err(|error| Error::Git(format!("git could not start: {error}")))?;
-    if !output.status.success() {
-        return Ok(None);
-    }
-    Ok(Some(
-        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-    ))
-}
-
-fn git_text(repo: &Path, args: &[String]) -> Result<String, Error> {
-    git(repo, args)?.ok_or_else(|| {
-        Error::Git(format!(
-            "git {} failed in {}",
-            args.join(" "),
-            repo.display()
-        ))
-    })
-}
-
-fn lines_at(repo: &Path, sha: &str, path: &str) -> Result<Option<Vec<String>>, Error> {
-    let args = vec![
-        "cat-file".to_string(),
-        "blob".to_string(),
-        format!("{sha}:{path}"),
-    ];
-    Ok(git(repo, &args)?.map(|text| text.lines().map(str::to_string).collect()))
-}
-
-fn diff_args(base: &str, head: &str, shape: &[&str], exclude: &[String]) -> Vec<String> {
-    let mut args = vec!["diff".to_string()];
-    args.extend(shape.iter().map(|flag| (*flag).to_string()));
-    args.push(base.to_string());
-    args.push(head.to_string());
-    args.push("--".to_string());
-    args.push(".".to_string());
-    args.extend(exclude.iter().map(|pattern| format!(":(exclude){pattern}")));
-    args
-}
-
-pub fn read(repo: &Path, base: &str, head: &str, exclude: &[String]) -> Result<Read, Error> {
-    let numstat = parse_numstat(&git_text(
-        repo,
-        &diff_args(base, head, &["--numstat"], exclude),
-    )?);
-    let (lines, annotated) = annotate(&git_text(repo, &diff_args(base, head, &["-U3"], exclude))?);
-    let mut moved = Vec::new();
-    for path in lines.keys() {
-        let Some(language) = Language::of(path) else {
-            continue;
-        };
-        let Some(before) = lines_at(repo, base, path)? else {
-            continue;
-        };
-        let Some(after) = lines_at(repo, head, path)? else {
-            continue;
-        };
-        moved.extend(moved_in(path, &before, &after, language));
-    }
-    Ok(Read {
-        signal: Signal {
-            base: base.to_string(),
-            head: head.to_string(),
-            numstat,
-            lines,
-            moved,
-        },
-        annotated: format!("{annotated}\n"),
-    })
 }

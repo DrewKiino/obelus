@@ -1,0 +1,14 @@
+[package]
+name = "obelisk"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "obelisk"
+path = "src/main.rs"
+
+[dependencies]
+diff_core = { path = "../core/diff_core" }
+indexmap = "2"
+percent-encoding = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
