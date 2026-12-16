@@ -29,7 +29,7 @@ const SYMBOL_FUNCTION_KINDS: [u64; 3] = [6, 9, 12];
 const SYMBOL_HOLDER_KINDS: [u64; 7] = [2, 3, 5, 10, 11, 19, 23];
 
 pub struct ServerSpec {
-    pub language_id: &'static str,
+    pub language_id: fn(&str) -> &'static str,
     pub command: Vec<String>,
     pub initialization_options: Value,
     pub ready: Readiness,
@@ -38,6 +38,7 @@ pub struct ServerSpec {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Readiness {
     Quiescent,
+    Initialized,
 }
 
 #[derive(Default)]
@@ -52,12 +53,12 @@ type Waiting = Arc<Mutex<IndexMap<u64, Sender<Result<Value, String>>>>>;
 
 pub struct LspServer {
     child: Child,
-    writer: Arc<Mutex<ChildStdin>>,
+    writer: Arc<Mutex<Option<ChildStdin>>>,
     waiting: Waiting,
     state: Arc<(Mutex<ServerState>, Condvar)>,
     next_id: u64,
     root: PathBuf,
-    language_id: &'static str,
+    language_id: fn(&str) -> &'static str,
     opened: IndexMap<String, (i64, String)>,
     symbols: IndexMap<String, (String, FileSymbols)>,
 }
@@ -66,9 +67,12 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn send(writer: &Mutex<ChildStdin>, message: &Value) -> Result<(), String> {
+fn send(writer: &Mutex<Option<ChildStdin>>, message: &Value) -> Result<(), String> {
     let body = message.to_string();
     let mut writer = locked(writer);
+    let Some(writer) = writer.as_mut() else {
+        return Err("the language server's input is closed".to_string());
+    };
     write!(writer, "Content-Length: {}\r\n\r\n{body}", body.len())
         .and_then(|()| writer.flush())
         .map_err(|error| error.to_string())
@@ -94,7 +98,12 @@ fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     serde_json::from_slice(&body).ok()
 }
 
-fn answer_server_request(writer: &Mutex<ChildStdin>, id: &Value, method: &str, params: &Value) {
+fn answer_server_request(
+    writer: &Mutex<Option<ChildStdin>>,
+    id: &Value,
+    method: &str,
+    params: &Value,
+) {
     let result = match method {
         "workspace/configuration" => {
             let count = params["items"].as_array().map_or(0, Vec::len);
@@ -136,7 +145,7 @@ fn note_notification(state: &(Mutex<ServerState>, Condvar), method: &str, params
 
 fn read_loop(
     stdout: impl Read,
-    writer: Arc<Mutex<ChildStdin>>,
+    writer: Arc<Mutex<Option<ChildStdin>>>,
     waiting: Waiting,
     state: Arc<(Mutex<ServerState>, Condvar)>,
 ) {
@@ -211,7 +220,7 @@ impl LspServer {
             .stdout
             .take()
             .ok_or_else(|| PortError(format!("{program} has no output")))?;
-        let writer = Arc::new(Mutex::new(stdin));
+        let writer = Arc::new(Mutex::new(Some(stdin)));
         let waiting: Waiting = Arc::new(Mutex::new(IndexMap::new()));
         let state = Arc::new((Mutex::new(ServerState::default()), Condvar::new()));
         {
@@ -272,6 +281,7 @@ impl LspServer {
             }
             let ready = match readiness {
                 Readiness::Quiescent => state.quiescent,
+                Readiness::Initialized => true,
             };
             if ready {
                 return Ok(());
@@ -327,7 +337,7 @@ impl LspServer {
             None => {
                 self.notify(
                     "textDocument/didOpen",
-                    json!({"textDocument": {"uri": uri, "languageId": self.language_id, "version": 1, "text": text}}),
+                    json!({"textDocument": {"uri": uri, "languageId": (self.language_id)(path), "version": 1, "text": text}}),
                 )?;
                 self.opened.insert(uri.clone(), (1, text.clone()));
             }
@@ -505,6 +515,7 @@ impl Drop for LspServer {
     fn drop(&mut self) {
         let _ = self.request("shutdown", Value::Null);
         let _ = self.notify("exit", Value::Null);
+        locked(&self.writer).take();
         let _ = self.child.wait();
     }
 }

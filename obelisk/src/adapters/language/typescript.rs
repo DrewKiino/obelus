@@ -1,0 +1,69 @@
+use std::path::{Path, PathBuf};
+
+use diff_core::{Call, Function, Language, PortError};
+use serde_json::json;
+
+use super::lsp::{LspServer, Readiness, ServerSpec};
+
+const EXTENSIONS: [&str; 4] = [".ts", ".tsx", ".mts", ".cts"];
+
+pub struct TypeScript {
+    folder: PathBuf,
+    server: Option<LspServer>,
+}
+
+fn holder_name(symbol: &str) -> String {
+    symbol.to_string()
+}
+
+fn language_id(path: &str) -> &'static str {
+    if path.ends_with(".tsx") {
+        "typescriptreact"
+    } else {
+        "typescript"
+    }
+}
+
+impl TypeScript {
+    pub fn new(folder: &Path) -> TypeScript {
+        TypeScript {
+            folder: folder.to_path_buf(),
+            server: None,
+        }
+    }
+
+    fn server(&mut self) -> Result<&mut LspServer, PortError> {
+        if self.server.is_none() {
+            self.server = Some(LspServer::start(
+                &self.folder,
+                ServerSpec {
+                    language_id,
+                    command: vec!["tsc".into(), "--lsp".into(), "--stdio".into()],
+                    initialization_options: json!({}),
+                    ready: Readiness::Initialized,
+                },
+            )?);
+        }
+        self.server
+            .as_mut()
+            .ok_or_else(|| PortError("the TypeScript language server is not running".into()))
+    }
+}
+
+impl Language for TypeScript {
+    fn name(&self) -> &'static str {
+        "typescript"
+    }
+
+    fn owns(&self, path: &str) -> bool {
+        EXTENSIONS.iter().any(|extension| path.ends_with(extension))
+    }
+
+    fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {
+        self.server()?.functions(path, &holder_name)
+    }
+
+    fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError> {
+        self.server()?.calls(function, &holder_name)
+    }
+}

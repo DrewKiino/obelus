@@ -1,13 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use diff_core::{Call, Function, Language, PortError};
+use indexmap::IndexSet;
 use serde_json::json;
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
+const MANIFEST: &str = "Cargo.toml";
+
 pub struct Rust {
     folder: PathBuf,
     server: Option<LspServer>,
+    projects: IndexSet<String>,
 }
 
 fn holder_name(symbol: &str) -> String {
@@ -48,17 +52,35 @@ impl Rust {
         Rust {
             folder: folder.to_path_buf(),
             server: None,
+            projects: IndexSet::new(),
         }
     }
 
-    fn server(&mut self) -> Result<&mut LspServer, PortError> {
+    fn manifest_of(&self, path: &str) -> Result<String, PortError> {
+        let mut at = self.folder.join(path);
+        while at.pop() && at.starts_with(&self.folder) {
+            let manifest = at.join(MANIFEST);
+            if manifest.is_file() {
+                return Ok(manifest.to_string_lossy().to_string());
+            }
+        }
+        Err(PortError(format!("{path} is in no Cargo project")))
+    }
+
+    fn server_for(&mut self, path: &str) -> Result<&mut LspServer, PortError> {
+        let manifest = self.manifest_of(path)?;
+        if self.projects.insert(manifest) {
+            self.server = None;
+        }
         if self.server.is_none() {
+            let linked: Vec<&String> = self.projects.iter().collect();
             self.server = Some(LspServer::start(
                 &self.folder,
                 ServerSpec {
-                    language_id: "rust",
+                    language_id: |_| "rust",
                     command: vec!["rust-analyzer".into()],
                     initialization_options: json!({
+                        "linkedProjects": linked,
                         "files": {"watcher": "server"},
                         "cargo": {"buildScripts": {"enable": true}},
                         "procMacro": {"enable": true},
@@ -84,10 +106,11 @@ impl Language for Rust {
     }
 
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {
-        self.server()?.functions(path, &holder_name)
+        self.server_for(path)?.functions(path, &holder_name)
     }
 
     fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError> {
-        self.server()?.calls(function, &holder_name)
+        self.server_for(&function.path)?
+            .calls(function, &holder_name)
     }
 }
