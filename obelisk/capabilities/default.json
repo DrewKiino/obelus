@@ -1,0 +1,11 @@
+{
+  "identifier": "default",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "allow-watches",
+    "allow-stop-watching",
+    "allow-font-faces"
+  ]
+}

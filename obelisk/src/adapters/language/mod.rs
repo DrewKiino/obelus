@@ -6,13 +6,17 @@ pub mod typescript;
 
 use std::path::Path;
 
-use diff_core::{Language, PortError};
+use diff_core::{Language, Languages};
 
-pub fn for_folder(folder: &Path) -> Result<Vec<Box<dyn Language>>, PortError> {
-    Ok(vec![
-        Box::new(kotlin::Kotlin::new(folder)),
-        Box::new(rust::Rust::new(folder)),
-        Box::new(swift::Swift::new(folder)),
-        Box::new(typescript::TypeScript::new(folder)),
-    ])
+pub struct LanguageServers;
+
+impl Languages for LanguageServers {
+    fn for_folder(&self, folder: &Path) -> Vec<Box<dyn Language>> {
+        vec![
+            Box::new(kotlin::Kotlin::new(folder)),
+            Box::new(rust::Rust::new(folder)),
+            Box::new(swift::Swift::new(folder)),
+            Box::new(typescript::TypeScript::new(folder)),
+        ]
+    }
 }

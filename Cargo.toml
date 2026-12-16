@@ -1,5 +1,5 @@
 [workspace]
-members = ["fixtures", "core/diff_core", "obelisk"]
+members = ["fixtures", "core/diff_core", "obelisk", "obelisk/protocol", "obelisk/bridge"]
 resolver = "2"
 
 [package]

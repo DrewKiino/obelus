@@ -84,6 +84,15 @@ pub struct WatchRecord {
 
 pub trait Store: Send + Sync {
     fn watches(&self) -> Result<Vec<WatchRecord>, PortError>;
-    fn add(&self, watch: &WatchRecord) -> Result<(), PortError>;
+    fn add(&self, folder: &str, baseline: &str) -> Result<WatchRecord, PortError>;
     fn remove(&self, id: &str) -> Result<(), PortError>;
+}
+
+pub trait Repos: Send + Sync {
+    fn resolve(&self, folder: &std::path::Path, revision: &str) -> Result<String, PortError>;
+    fn open(&self, folder: &std::path::Path, baseline: &str) -> Box<dyn Repo>;
+}
+
+pub trait Languages: Send + Sync {
+    fn for_folder(&self, folder: &std::path::Path) -> Vec<Box<dyn Language>>;
 }

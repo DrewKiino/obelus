@@ -4,9 +4,12 @@ pub mod graph;
 pub mod ports;
 pub mod sequences;
 
-pub use draw::Fonts;
+pub use draw::{Fonts, font_faces_css};
 pub use graph::build;
-pub use ports::{Call, Changes, Function, Language, Liveness, PortError, Repo, Store, WatchRecord};
+pub use ports::{
+    Call, Changes, Function, Language, Languages, Liveness, PortError, Repo, Repos, Store,
+    WatchRecord,
+};
 pub use sequences::Sequences;
 
 pub fn svg(sequences: &Sequences, fonts: Fonts) -> String {

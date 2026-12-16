@@ -2,14 +2,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use diff_core::diff::{FileChange, parse_unified_zero};
-use diff_core::{Liveness, PortError, Repo};
+use diff_core::{Liveness, PortError, Repo, Repos};
 
 pub struct GitRepo {
     folder: PathBuf,
     baseline: String,
 }
 
-fn run(folder: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, PortError> {
+pub(super) fn run(folder: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, PortError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(folder)
@@ -68,6 +68,18 @@ impl GitRepo {
             changes.push(FileChange::added_file(&path, lines));
         }
         Ok(changes)
+    }
+}
+
+pub struct GitRepos;
+
+impl Repos for GitRepos {
+    fn resolve(&self, folder: &Path, revision: &str) -> Result<String, PortError> {
+        GitRepo::resolve_commit(folder, revision)
+    }
+
+    fn open(&self, folder: &Path, baseline: &str) -> Box<dyn Repo> {
+        Box::new(GitRepo::new(folder, baseline))
     }
 }
 

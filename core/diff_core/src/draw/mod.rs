@@ -204,6 +204,10 @@ fn font_faces(used: &[(text::Family, Weight)]) -> String {
         .collect()
 }
 
+pub fn font_faces_css() -> String {
+    font_faces(&text::FACE_ORDER)
+}
+
 pub fn svg(facts: &Sequences, fonts: Fonts) -> String {
     text::forget_used_faces();
     let parts = titled_parts(facts);

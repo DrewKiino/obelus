@@ -39,7 +39,7 @@ thread_local! {
     static USED_FACES: Cell<u8> = const { Cell::new(0) };
 }
 
-const FACE_ORDER: [(Family, Weight); 6] = [
+pub(super) const FACE_ORDER: [(Family, Weight); 6] = [
     (Family::Sans, Weight::Regular),
     (Family::Sans, Weight::SemiBold),
     (Family::Sans, Weight::Bold),
