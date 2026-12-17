@@ -59,6 +59,8 @@ pub struct Component {
     pub folder: String,
     pub status: Status,
     pub changed: usize,
+    #[serde(default)]
+    pub lines: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

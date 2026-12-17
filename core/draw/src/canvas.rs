@@ -90,6 +90,24 @@ impl Canvas {
         ));
     }
 
+    pub(super) fn tint(
+        &mut self,
+        x: f64,
+        y: f64,
+        (width, height, rx): (f64, f64, f64),
+        strength: f64,
+    ) {
+        self.markup.push_str(&format!(
+            "<rect class=\"tn\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" style=\"fill-opacity:{:.3};stroke:none\"/>",
+            n(x),
+            n(y),
+            n(width),
+            n(height),
+            n(rx),
+            strength
+        ));
+    }
+
     pub(super) fn path(&mut self, class: &str, points: &[(f64, f64)], marker: &str) {
         let Some(d) = path_data(points) else {
             return;

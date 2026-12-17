@@ -23,6 +23,8 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".bx.same rect{fill:#EEF0F3;stroke:#E1E3E6}",
     ".bx.out rect{fill:none;stroke:#5D646C;stroke-dasharray:4 3}",
     ".bx.key rect{stroke:#11171D;stroke-width:2.4}",
+    ".bx.new rect.tn{fill:#197037}.bx.chg rect.tn{fill:#826420}.bx.mov rect.tn{fill:#48687D}",
+    ".bx.del rect.tn{fill:#D2291F}.bx.same rect.tn{fill:#5D646C}.bx.out rect.tn{fill:none}",
     ".ar{stroke:#5D646C;stroke-width:1.3;fill:none}",
     ".ar.dash{stroke-dasharray:5 4}",
     ".ak{stroke:#E3722D;stroke-width:2;fill:none}",

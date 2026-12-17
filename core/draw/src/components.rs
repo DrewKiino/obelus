@@ -20,6 +20,9 @@ const FRAME_LABEL_BAND: f64 = 22.0;
 const FRAME_LABEL_SIZE: f64 = 11.5;
 const FRAME_RADIUS: f64 = 10.0;
 const FRAME_TOP: f64 = FRAME_PAD + FRAME_LABEL_BAND;
+const FULL_TINT: f64 = 0.42;
+const LEAST_STRENGTH: f64 = 0.4;
+const UNCHANGED_STRENGTH: f64 = 0.25;
 
 pub(super) struct Laid {
     pub(super) canvas: Canvas,
@@ -53,17 +56,25 @@ impl Placed {
     }
 }
 
-fn count_line(changed: usize) -> String {
-    match changed {
+fn count_line(lines: usize) -> String {
+    match lines {
         0 => "no change".to_string(),
-        1 => "1 changed function".to_string(),
-        many => format!("{many} changed functions"),
+        1 => "1 line changed".to_string(),
+        many => format!("{many} lines changed"),
     }
 }
 
-fn box_width(label: &str, changed: usize) -> f64 {
+fn tint_strength(lines: usize, most_lines: usize) -> f64 {
+    if lines == 0 || most_lines == 0 {
+        return UNCHANGED_STRENGTH;
+    }
+    let share = (lines as f64 / most_lines as f64).sqrt();
+    LEAST_STRENGTH + (1.0 - LEAST_STRENGTH) * share
+}
+
+fn box_width(label: &str, lines: usize) -> f64 {
     let name = sans_width(label, NAME_SIZE, Weight::SemiBold);
-    let count = sans_width(&count_line(changed), COUNT_SIZE, Weight::Regular);
+    let count = sans_width(&count_line(lines), COUNT_SIZE, Weight::Regular);
     (name.max(count) + 2.0 * BOX_PAD).max(BOX_MIN_WIDTH)
 }
 
@@ -176,7 +187,7 @@ impl<'a> Block<'a> {
 fn block<'a>(item: &Item<'a>, uses: &[Uses]) -> Block<'a> {
     match item {
         Item::Box { component, label } => {
-            let width = box_width(label, component.changed);
+            let width = box_width(label, component.lines);
             Block {
                 width,
                 height: BOX_HEIGHT,
@@ -396,6 +407,12 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
         });
     }
     canvas.close_group();
+    let most_lines = laid
+        .boxes
+        .iter()
+        .map(|(component, _, _)| component.lines)
+        .max()
+        .unwrap_or(0);
     for (component, label, place) in &laid.boxes {
         statuses.insert(component.status);
         canvas.open_tagged_group(
@@ -403,6 +420,12 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
             &esc_attr(&component.folder),
         );
         canvas.rect("", place.x, place.y, place.width, BOX_HEIGHT, 8.0);
+        canvas.tint(
+            place.x,
+            place.y,
+            (place.width, BOX_HEIGHT, 8.0),
+            FULL_TINT * tint_strength(component.lines, most_lines),
+        );
         let (cx, cy) = place.center();
         canvas.text(TextAt {
             class: "",
@@ -416,7 +439,7 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
             x: cx,
             y: cy + 13.0,
             anchor: Anchor::Middle,
-            markup: &esc(&count_line(component.changed)),
+            markup: &esc(&count_line(component.lines)),
         });
         canvas.close_group();
     }

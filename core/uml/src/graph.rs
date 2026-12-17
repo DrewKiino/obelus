@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use indexmap::{IndexMap, IndexSet};
 
 use crate::ports::{Call, Function, Language, PortError, Repo};
@@ -19,6 +21,7 @@ struct Reading<'a> {
     touched: IndexMap<(String, u32), Touched>,
     calls: IndexMap<(String, u32), Vec<Call>>,
     not_read: IndexMap<String, String>,
+    read_paths: IndexSet<String>,
 }
 
 fn language_of(languages: &[Box<dyn Language>], path: &str) -> Option<usize> {
@@ -176,6 +179,7 @@ impl Reading<'_> {
                 && !self.languages[index].is_test(path)
             {
                 paths_of[index].push(path);
+                self.read_paths.insert(path.clone());
             }
         }
         let reads: Vec<LanguageReading> = std::thread::scope(|scope| {
@@ -270,10 +274,16 @@ impl Reading<'_> {
         }
         folders.sort_keys();
         uses.sort_keys();
+        let mut lines: HashMap<String, usize> = HashMap::new();
+        for path in &self.read_paths {
+            let change = &self.changes[path];
+            *lines.entry(folder_of(path)).or_default() += change.added.len() + change.removed.len();
+        }
         Components {
             boxes: folders
                 .into_iter()
                 .map(|(folder, statuses)| Component {
+                    lines: lines.get(&folder).copied().unwrap_or(0),
                     folder,
                     status: combined(&statuses),
                     changed: statuses.len(),
@@ -464,6 +474,7 @@ fn read<'a>(
         touched: IndexMap::new(),
         calls: IndexMap::new(),
         not_read: IndexMap::new(),
+        read_paths: IndexSet::new(),
     };
     reading.read_languages();
     let files: Vec<ChangedFile> = files
