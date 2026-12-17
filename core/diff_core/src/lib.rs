@@ -17,8 +17,8 @@ pub fn svg(sequences: &Sequences, fonts: Fonts) -> String {
     draw::svg(sequences, fonts)
 }
 
-pub fn map_svg(sequences: &Sequences, fonts: Fonts) -> String {
-    draw::map_svg(sequences, fonts)
+pub fn components_svg(sequences: &Sequences, fonts: Fonts) -> String {
+    draw::components_svg(sequences, fonts)
 }
 
 pub fn problems(sequences: &Sequences) -> Vec<String> {

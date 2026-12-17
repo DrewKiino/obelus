@@ -3,8 +3,8 @@ use indexmap::{IndexMap, IndexSet};
 use crate::diff::{FileChange, FileKind, MoveSyntax, moved_in};
 use crate::ports::{Call, Function, Language, PortError, Repo};
 use crate::sequences::{
-    ChangedFile, EdgeStyle, Event, Lifeline, Overview, OverviewBox, OverviewEdge, OverviewRow,
-    Sequence, Sequences, Status,
+    ChangedFile, Component, Components, EdgeStyle, Event, Lifeline, Overview, OverviewBox,
+    OverviewEdge, OverviewRow, Sequence, Sequences, Status, Uses,
 };
 
 struct Touched {
@@ -71,18 +71,20 @@ fn label_of(function: &Function) -> String {
     }
 }
 
-fn held_label_of(function: &Function) -> String {
-    match &function.container {
-        Some(container) => label_of(&Function {
-            name: format!("{container}.{}", function.name),
-            ..function.clone()
-        }),
-        None => label_of(function),
-    }
+fn folder_of(path: &str) -> String {
+    path.rsplit_once('/')
+        .map_or(path, |(folder, _)| folder)
+        .to_string()
 }
 
-fn folder_of(path: &str) -> &str {
-    path.rsplit_once('/').map_or(path, |(folder, _)| folder)
+fn combined(statuses: &[Status]) -> Status {
+    if statuses.is_empty() || statuses.iter().all(|status| *status == Status::Same) {
+        Status::Same
+    } else if statuses.iter().all(|status| *status == Status::New) {
+        Status::New
+    } else {
+        Status::Changed
+    }
 }
 
 fn slug(text: &str) -> String {
@@ -194,16 +196,55 @@ impl Reading<'_> {
             .get(&key_of(function))
             .map_or(Status::Same, |touched| touched.status)
     }
-}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Grouping {
-    Holder,
-    Folder,
+    fn components(&self) -> Components {
+        let mut folders: IndexMap<String, Vec<Status>> = IndexMap::new();
+        for touched in self.touched.values() {
+            folders
+                .entry(folder_of(&touched.function.path))
+                .or_default()
+                .push(touched.status);
+        }
+        let mut uses: IndexMap<(String, String), Vec<Status>> = IndexMap::new();
+        for (key, calls) in &self.calls {
+            let caller = &self.touched[key].function;
+            let from = folder_of(&caller.path);
+            for call in calls {
+                let to = folder_of(&call.target.path);
+                if to == from {
+                    continue;
+                }
+                folders.entry(to.clone()).or_default();
+                uses.entry((from.clone(), to))
+                    .or_default()
+                    .push(self.call_status(caller, call));
+            }
+        }
+        folders.sort_keys();
+        uses.sort_keys();
+        Components {
+            boxes: folders
+                .into_iter()
+                .map(|(folder, statuses)| Component {
+                    folder,
+                    status: combined(&statuses),
+                    changed: statuses.len(),
+                })
+                .collect(),
+            uses: uses
+                .into_iter()
+                .map(|((from, to), statuses)| Uses {
+                    from,
+                    to,
+                    status: combined(&statuses),
+                    calls: statuses.len(),
+                })
+                .collect(),
+        }
+    }
 }
 
 struct Drawing {
-    grouping: Grouping,
     lifelines: IndexMap<String, (Lifeline, Vec<Status>, String)>,
     events: Vec<Event>,
     reached: IndexSet<(String, u32)>,
@@ -211,30 +252,15 @@ struct Drawing {
 }
 
 impl Drawing {
-    fn new(grouping: Grouping) -> Drawing {
-        Drawing {
-            grouping,
-            lifelines: IndexMap::new(),
-            events: Vec::new(),
-            reached: IndexSet::new(),
-            files: IndexSet::new(),
-        }
-    }
-
     fn lifeline(&mut self, function: &Function, status: Status) -> String {
-        self.files.insert(function.path.clone());
-        let (holder, subtitle) = match self.grouping {
-            Grouping::Folder => (folder_of(&function.path).to_string(), String::new()),
-            Grouping::Holder => {
-                let file = function.path.rsplit('/').next().unwrap_or(&function.path);
-                let subtitle = match &function.container {
-                    Some(container) if !file.starts_with(container.as_str()) => file.to_string(),
-                    _ => String::new(),
-                };
-                (function.holder(), subtitle)
-            }
-        };
+        let holder = function.holder();
         let id = slug(&holder);
+        self.files.insert(function.path.clone());
+        let file = function.path.rsplit('/').next().unwrap_or(&function.path);
+        let subtitle = match &function.container {
+            Some(container) if !file.starts_with(container.as_str()) => file.to_string(),
+            _ => String::new(),
+        };
         let entry = self.lifelines.entry(id.clone()).or_insert_with(|| {
             (
                 Lifeline {
@@ -251,41 +277,18 @@ impl Drawing {
         id
     }
 
-    fn label(&self, function: &Function) -> String {
-        match self.grouping {
-            Grouping::Holder => label_of(function),
-            Grouping::Folder => held_label_of(function),
-        }
-    }
-
-    fn found(&mut self, reading: &Reading<'_>, function: &Function) {
-        let status = reading.function_status(function);
-        let to = self.lifeline(function, status);
-        self.events.push(Event::Found {
-            to,
-            label: self.label(function),
-            refs: vec![format!("{}:{}", function.path, function.name_line)],
-            status,
-        });
-    }
-
     fn walk(&mut self, reading: &Reading<'_>, function: &Function) {
         let key = key_of(function);
         self.reached.insert(key.clone());
         let from = self.lifeline(function, reading.function_status(function));
         for call in reading.calls.get(&key).into_iter().flatten() {
             let status = reading.call_status(function, call);
-            let target_touched = reading.touched.contains_key(&key_of(&call.target));
-            if self.grouping == Grouping::Folder && status == Status::Same && !target_touched {
-                continue;
-            }
             let to = self.lifeline(&call.target, reading.function_status(&call.target));
             let refs = vec![format!("{}:{}", function.path, call.line)];
-            let label = self.label(&call.target);
             if from == to {
                 self.events.push(Event::SelfCall {
                     on: from.clone(),
-                    label,
+                    label: label_of(&call.target),
                     refs,
                     status,
                     key: false,
@@ -294,7 +297,7 @@ impl Drawing {
                 self.events.push(Event::Call {
                     from: from.clone(),
                     to: to.clone(),
-                    label,
+                    label: label_of(&call.target),
                     refs,
                     status,
                     key: false,
@@ -309,47 +312,9 @@ impl Drawing {
         }
     }
 
-    fn callers_first(&self) -> Vec<&String> {
-        let mut callers: IndexMap<&String, IndexSet<&String>> = self
-            .lifelines
-            .keys()
-            .map(|id| (id, IndexSet::new()))
-            .collect();
-        for event in &self.events {
-            if let Event::Call { from, to, .. } = event
-                && from != to
-                && let Some(waiting) = callers.get_mut(to)
-            {
-                waiting.insert(from);
-            }
-        }
-        let title = |id: &String| self.lifelines[id].0.title.clone();
-        let mut placed: Vec<&String> = Vec::new();
-        while placed.len() < callers.len() {
-            let next = callers
-                .iter()
-                .filter(|(id, _)| !placed.contains(id))
-                .min_by_key(|(id, from)| {
-                    let unplaced_callers = from
-                        .iter()
-                        .filter(|caller| !placed.contains(caller))
-                        .count();
-                    (unplaced_callers, title(id))
-                })
-                .map(|(id, _)| *id);
-            placed.extend(next);
-        }
-        placed
-    }
-
     fn finished_lifelines(&self) -> Vec<Lifeline> {
-        let order: Vec<&String> = match self.grouping {
-            Grouping::Holder => self.lifelines.keys().collect(),
-            Grouping::Folder => self.callers_first(),
-        };
-        order
-            .into_iter()
-            .map(|id| &self.lifelines[id])
+        self.lifelines
+            .values()
             .map(|(lifeline, statuses, _)| {
                 let status = if !statuses.is_empty() && statuses.iter().all(|s| *s == Status::New) {
                     Status::New
@@ -469,7 +434,6 @@ pub fn build(
         .cloned()
         .collect();
     let mut covered: IndexSet<(String, u32)> = IndexSet::new();
-    let mut map = Drawing::new(Grouping::Folder);
     let mut sequences = Vec::new();
     let mut rows = Vec::new();
     let mut next = 0;
@@ -488,10 +452,13 @@ pub fn build(
         }
         let touched = &reading.touched[&entry];
         let function = touched.function.clone();
-        let mut drawing = Drawing::new(Grouping::Holder);
+        let mut drawing = Drawing {
+            lifelines: IndexMap::new(),
+            events: Vec::new(),
+            reached: IndexSet::new(),
+            files: IndexSet::new(),
+        };
         drawing.walk(&reading, &function);
-        map.found(&reading, &function);
-        map.walk(&reading, &function);
         covered.extend(drawing.reached.iter().cloned());
         let sequence = Sequence {
             id: format!("s{}", sequences.len() + 1),
@@ -505,20 +472,11 @@ pub fn build(
         rows.push(drawing.overview_row(&sequence));
         sequences.push(sequence);
     }
-    let map = Sequence {
-        id: "map".to_string(),
-        name: "Change map".to_string(),
-        entry: String::new(),
-        added: false,
-        lifelines: map.finished_lifelines(),
-        events: map.events,
-        files: map.files.into_iter().collect(),
-    };
     Ok(Sequences {
         baseline: baseline.to_string(),
         files,
+        components: reading.components(),
         sequences,
-        map,
         overview: Overview {
             rows,
             links: Vec::new(),

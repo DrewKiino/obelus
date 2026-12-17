@@ -10,7 +10,30 @@ pub struct Sequences {
     #[serde(default)]
     pub overview: Overview,
     #[serde(default)]
-    pub map: Sequence,
+    pub components: Components,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Components {
+    #[serde(default)]
+    pub boxes: Vec<Component>,
+    #[serde(default)]
+    pub uses: Vec<Uses>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Component {
+    pub folder: String,
+    pub status: Status,
+    pub changed: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Uses {
+    pub from: String,
+    pub to: String,
+    pub status: Status,
+    pub calls: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -206,7 +229,7 @@ impl Sequences {
                 .collect(),
             sequences: vec![sequence.clone()],
             overview: Overview::default(),
-            map: Sequence::default(),
+            components: Components::default(),
         })
     }
 
@@ -240,7 +263,7 @@ impl Sequences {
                 links: Vec::new(),
             },
             sequences,
-            map: Sequence::default(),
+            components: Components::default(),
         }
     }
 

@@ -314,8 +314,8 @@ const icons = {
   chevron: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`,
   minimize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg>`
 };
-const mapButton = reviewBar.querySelector(".review-map");
-const mapSequence = "map";
+const componentsButton = reviewBar.querySelector(".review-components");
+const componentsSequence = "components";
 const sectionOfElement = new WeakMap();
 
 function fileNames(file) {
@@ -363,7 +363,7 @@ function chosenSequence(watchId, file, graphs) {
 }
 
 async function drawingOf(watchId, sequence) {
-  if (sequence === mapSequence) return (await api(`api/map?${query({ id: watchId })}`)).text();
+  if (sequence === componentsSequence) return (await api(`api/components?${query({ id: watchId })}`)).text();
   return (await api(`api/drawing?${query({ id: watchId, sequence })}`)).text();
 }
 
@@ -666,9 +666,9 @@ function applyShowing() {
 }
 
 reviewBar.addEventListener("click", (event) => {
-  if (event.target.closest(".review-map")) {
-    if (shown.full?.map) closeFull();
-    else openMap();
+  if (event.target.closest(".review-components")) {
+    if (shown.full?.components) closeFull();
+    else openComponents();
     return;
   }
   const choice = event.target.closest(".review-choice");
@@ -1075,11 +1075,11 @@ review.append(stage);
 
 async function showFullGraph(watch) {
   const full = shown.full;
-  const sequence = full.map ? mapSequence : chosenSequence(full.watchId, full.file, full.graphs);
+  const sequence = full.components ? componentsSequence : chosenSequence(full.watchId, full.file, full.graphs);
   if (sequence === full.sequence && full.version === watch.version) return;
   const fresh = sequence !== full.sequence;
   full.sequence = sequence;
-  if (!full.map) renderGraphTabs(stageTabs, full.graphs, sequence);
+  if (!full.components) renderGraphTabs(stageTabs, full.graphs, sequence);
   const svg = await drawingOf(watch.id, sequence);
   if (shown.full !== full || full.sequence !== sequence) return;
   if (fresh && stageCanvas.settleTimer) {
@@ -1097,8 +1097,8 @@ async function showFullGraph(watch) {
 function openStage(watch, full, names) {
   shown.full = full;
   stageNames.replaceChildren(...names);
-  stageTabs.hidden = full.map;
-  mapButton.setAttribute("aria-pressed", String(full.map));
+  stageTabs.hidden = full.components;
+  componentsButton.setAttribute("aria-pressed", String(full.components));
   stage.hidden = false;
   document.body.classList.add("is-expanded");
   showFullGraph(watch);
@@ -1108,17 +1108,17 @@ function openFull(path) {
   const watch = activeWatch();
   const section = shown.sections.get(path);
   if (!watch || !section) return;
-  openStage(watch, { watchId: watch.id, file: path, map: false, graphs: section.graphs, sequence: null, version: -1 }, fileNames(path));
+  openStage(watch, { watchId: watch.id, file: path, components: false, graphs: section.graphs, sequence: null, version: -1 }, fileNames(path));
 }
 
-function openMap() {
+function openComponents() {
   const watch = activeWatch();
   if (!watch) return;
   closeFull();
   const name = document.createElement("span");
   name.className = "file-name";
-  name.textContent = "Change map";
-  openStage(watch, { watchId: watch.id, file: "", map: true, graphs: [], sequence: null, version: -1 }, [name]);
+  name.textContent = "Components";
+  openStage(watch, { watchId: watch.id, file: "", components: true, graphs: [], sequence: null, version: -1 }, [name]);
 }
 
 function closeFull() {
@@ -1134,7 +1134,7 @@ function closeFull() {
   shown.full = null;
   stageCanvas.key = "";
   stage.hidden = true;
-  mapButton.setAttribute("aria-pressed", "false");
+  componentsButton.setAttribute("aria-pressed", "false");
   document.body.classList.remove("is-expanded");
   const section = shown.sections.get(file);
   if (section) showGraph(section, activeWatch());
@@ -1143,7 +1143,7 @@ function closeFull() {
 function refreshFull(watch) {
   const full = shown.full;
   if (!full) return;
-  if (full.map) {
+  if (full.components) {
     if (watch?.id === full.watchId) showFullGraph(watch);
     else closeFull();
     return;

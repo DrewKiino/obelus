@@ -341,9 +341,9 @@ impl Watching {
             .map_err(|error| PortError(error.to_string()))
     }
 
-    pub fn map(&self, id: &str) -> Result<String, PortError> {
+    pub fn components(&self, id: &str) -> Result<String, PortError> {
         let built = self.latest(id)?;
-        Ok(diff_core::map_svg(&built.sequences, Fonts::Named))
+        Ok(diff_core::components_svg(&built.sequences, Fonts::Named))
     }
 
     pub fn drawing(&self, id: &str, sequence: &str) -> Result<String, PortError> {

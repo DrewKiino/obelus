@@ -1,4 +1,5 @@
 mod canvas;
+mod components;
 mod overview;
 mod sequence;
 mod style;
@@ -32,7 +33,8 @@ const LEGEND_RIGHT_MARGIN: f64 = 10.0;
 const PRIMARY_STEP_WORD: &str = "primary step";
 const SEQUENCE_ALT: &str = "Sequence diagram";
 const OVERVIEW_TITLE: &str = "Overview";
-const MAP_TITLE: &str = "Changed calls, from each changed entry point";
+const COMPONENTS_TITLE: &str = "Components";
+const COMPONENTS_ALT: &str = "Component diagram";
 const NOTHING_DRAWN: &str = "This change has no sequence.";
 const PAGE_PAD: f64 = 16.0;
 const PART_GAP: f64 = 40.0;
@@ -214,13 +216,21 @@ pub fn svg(facts: &Sequences, fonts: Fonts) -> String {
     page(&titled_parts(facts), fonts)
 }
 
-pub fn map_svg(facts: &Sequences, fonts: Fonts) -> String {
+pub fn components_svg(facts: &Sequences, fonts: Fonts) -> String {
     text::forget_used_faces();
-    let parts: Vec<(String, Drawn)> = if facts.map.events.is_empty() {
-        Vec::new()
-    } else {
-        vec![(MAP_TITLE.to_string(), draw_sequence(&facts.map))]
-    };
+    let parts: Vec<(String, Drawn)> = components::layout(&facts.components)
+        .map(|laid| {
+            let drawn = compose(Body {
+                canvas: laid.canvas,
+                width: laid.width,
+                height: laid.height,
+                chips: Some(status_chips(&laid.statuses)),
+                alt: COMPONENTS_ALT,
+            });
+            (COMPONENTS_TITLE.to_string(), drawn)
+        })
+        .into_iter()
+        .collect();
     page(&parts, fonts)
 }
 
