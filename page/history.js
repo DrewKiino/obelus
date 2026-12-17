@@ -20,6 +20,7 @@ const panel = document.querySelector(".history");
 const historyList = panel.querySelector(".history-list");
 const spacer = panel.querySelector(".history-spacer");
 const settingsButton = panel.querySelector(".diff-settings-button");
+const settingsName = settingsButton.querySelector(".diff-settings-name");
 const settingsMenu = panel.querySelector(".diff-settings-menu");
 const problem = panel.querySelector(".history-problem");
 
@@ -326,9 +327,21 @@ historyList.addEventListener("click", (event) => {
 historyList.addEventListener("scroll", queueDraw, { passive: true });
 new ResizeObserver(queueDraw).observe(historyList);
 
+function chosenDiffName(comparison) {
+  const listed = settingsMenu.querySelector(`[data-mode="${comparison?.mode}"]`);
+  if (listed) return listed.textContent;
+  switch (comparison?.mode) {
+    case "againstBranch": return comparison.a ? `${comparison.a} against ${comparison.b}` : `Against ${comparison.b}`;
+    case "commits": return `${comparison.ids.length} commit${comparison.ids.length === 1 ? "" : "s"}${comparison.uncommitted ? " and uncommitted" : ""}`;
+    case "rangeDiff": return "Range diff";
+    default: return "Diff Settings";
+  }
+}
+
 function renderSettings() {
-  const mode = state.watch?.comparison?.mode;
-  for (const item of settingsMenu.querySelectorAll("[data-mode]")) item.setAttribute("aria-checked", String(item.dataset.mode === mode));
+  const comparison = state.watch?.comparison;
+  for (const item of settingsMenu.querySelectorAll("[data-mode]")) item.setAttribute("aria-checked", String(item.dataset.mode === comparison?.mode));
+  settingsName.textContent = chosenDiffName(comparison);
 }
 
 function openSettings(open) {

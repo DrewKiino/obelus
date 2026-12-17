@@ -85,6 +85,8 @@ Commit names such as `HEAD` and `@{upstream}` are looked up again on every redra
 | Cmd-click two branch names | `branch`: the second against the first |
 | Cmd-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch, or `rebase` when the branch is the upstream |
 
+The **Diff Settings** button shows the diff the watch uses now, for example "Against rebase" or "3 commits".
+
 ## Commands
 
 | Command | What it does |

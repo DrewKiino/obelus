@@ -73,6 +73,7 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .history-bar { flex: none; box-sizing: border-box; height: var(--review-bar-height); display: flex; align-items: center; padding: 0 var(--strip-inset); background: var(--chrome); border-bottom: 1px solid var(--border); }
 .diff-settings { position: relative; }
 .diff-settings-button { height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); font-size: 12px; }
+.diff-settings-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diff-settings-button svg { width: 14px; height: 14px; fill: none; stroke: var(--subtle); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .diff-settings-button[aria-expanded="true"] { border-color: var(--accent); }
 .diff-settings-menu { position: absolute; top: 28px; left: 0; z-index: 20; min-width: 180px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
