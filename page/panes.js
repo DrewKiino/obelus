@@ -1,7 +1,6 @@
 const defaultLayout = "branches|history|files|*diffs,map";
 const mostPanes = 4;
-const groupedShare = 50;
-const singleShare = 15;
+const singleWidth = "15%";
 const edgeShare = 0.3;
 const keptScrolls = [".branch-list", ".history-list", ".change-tree", ".files"];
 
@@ -42,7 +41,7 @@ function scrollsOf() {
 }
 
 function paneWidth(group) {
-  return `${group.tabs.length > 1 ? groupedShare : singleShare} 1 0`;
+  return group.tabs.length > 1 ? "1 1 0" : `0 0 ${singleWidth}`;
 }
 
 function tabOf(group, tab) {
