@@ -11,7 +11,6 @@ function query(parameters) {
 const zoomLevels = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
 const minimumZoom = zoomLevels[0];
 const maximumZoom = zoomLevels[zoomLevels.length - 1];
-const fitZoomCeiling = 1;
 const panThreshold = 4;
 const pinchSensitivity = 0.01;
 const largestPinchStep = 25;
@@ -24,12 +23,8 @@ const list = document.querySelector(".files");
 const changeTree = document.querySelector(".change-tree");
 const statusLine = document.querySelector(".status-line");
 
-const pointer = { pan: null, spaceHeld: false, gesture: null, hovered: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), treeId: null, scrolls: new Map(), ticket: 0 };
-
-function cssPixels(name) {
-  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
-}
+const pointer = { pan: null, gesture: null };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -66,7 +61,7 @@ function flushView(canvas) {
 function settleView(canvas) {
   canvas.settleTimer = 0;
   canvas.world.classList.remove("is-layered");
-  shown.views.set(canvas.key, { ...canvas.view });
+  if (canvas.key) shown.views.set(canvas.key, { ...canvas.view });
 }
 
 function stopViewAnimation(canvas) {
@@ -114,33 +109,16 @@ function viewZoomedAround(canvas, point, zoom) {
 }
 
 function fittedView(canvas) {
-  const margin = cssPixels("--canvas-fit-margin");
   const width = canvas.viewport.clientWidth;
   const height = canvas.viewport.clientHeight;
   const size = drawingSize(canvas);
-  const zoom = clampZoom(Math.min(
-    fitZoomCeiling,
-    (width - margin * 2) / size.width,
-    (height - margin * 2) / size.height
-  ));
+  const zoom = clampZoom(Math.min(width / size.width, height / size.height));
   return { x: width / 2 - (size.width / 2) * zoom, y: height / 2 - (size.height / 2) * zoom, z: zoom };
 }
 
-function widthZoom(canvas) {
-  const margin = cssPixels("--canvas-fit-margin");
-  return clampZoom((canvas.viewport.clientWidth - margin * 2) / drawingSize(canvas).width);
-}
-
 function widthFilledView(canvas) {
-  const margin = cssPixels("--canvas-fit-margin");
-  const zoom = widthZoom(canvas);
-  return { x: (canvas.viewport.clientWidth - drawingSize(canvas).width * zoom) / 2, y: margin, z: zoom };
-}
-
-function fittedHeight(canvas) {
-  const margin = cssPixels("--canvas-fit-margin");
-  const room = list.clientHeight - cssPixels("--file-header-height") - cssPixels("--graph-tabs-height");
-  return Math.round(Math.min(drawingSize(canvas).height * widthZoom(canvas) + margin * 2, room));
+  const zoom = clampZoom(canvas.viewport.clientWidth / drawingSize(canvas).width);
+  return { x: (canvas.viewport.clientWidth - drawingSize(canvas).width * zoom) / 2, y: 0, z: zoom };
 }
 
 function steppedZoom(canvas, direction) {
@@ -173,38 +151,19 @@ function zoomByWheel(canvas, event) {
   setView(canvas, viewZoomedAround(canvas, viewportPoint(canvas, event.clientX, event.clientY), canvas.view.z * Math.exp(-pinchStep * pinchSensitivity)));
 }
 
-function verticalRange(canvas) {
-  const margin = cssPixels("--canvas-fit-margin");
-  const height = drawingSize(canvas).height * canvas.view.z;
-  const room = canvas.viewport.clientHeight;
-  if (height + margin * 2 <= room) return null;
-  const y = canvas.view.y;
-  return { highest: Math.max(margin, y), lowest: Math.min(room - margin - height, y) };
-}
-
-function scrollCanvas(canvas, event) {
+function panByWheel(canvas, event) {
   const shiftedSideways = event.shiftKey && !event.deltaX;
   const sideways = wheelPixels(event, shiftedSideways ? event.deltaY : event.deltaX, canvas);
   const downward = shiftedSideways ? 0 : wheelPixels(event, event.deltaY, canvas);
   const { x, y, z } = canvas.view;
-  const range = verticalRange(canvas);
-  const nextY = range ? Math.min(range.highest, Math.max(range.lowest, y - downward)) : y;
-  setView(canvas, { x: x - sideways, y: nextY, z });
-  return downward - (y - nextY);
+  setView(canvas, { x: x - sideways, y: y - downward, z });
 }
 
 function renderCursor() {
-  document.body.classList.toggle("canvas-grab", pointer.spaceHeld);
   document.body.classList.toggle("canvas-panning", Boolean(pointer.pan && pointer.pan.moved));
 }
 
-function setSpaceHeld(held) {
-  if (pointer.spaceHeld === held) return;
-  pointer.spaceHeld = held;
-  renderCursor();
-}
-
-function createCanvas(section, key) {
+function createCanvas(holder) {
   const viewport = document.createElement("div");
   viewport.className = "canvas-viewport";
   const world = document.createElement("div");
@@ -213,9 +172,9 @@ function createCanvas(section, key) {
   zoomControl.className = "canvas-zoom";
   zoomControl.innerHTML = `<button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" class="zoom-level" data-zoom="actual" aria-label="Zoom to 100%">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><span class="separator"></span><button type="button" data-zoom="fit" aria-label="Size to fit">Fit</button>`;
   viewport.append(world, zoomControl);
-  section.append(viewport);
+  holder.append(viewport);
   const canvas = {
-    key,
+    key: "",
     viewport,
     world,
     zoomLevelLabel: zoomControl.querySelector(".zoom-level"),
@@ -223,8 +182,7 @@ function createCanvas(section, key) {
     frame: 0,
     animation: 0,
     settleTimer: 0,
-    zoomLabel: "",
-    version: -1
+    zoomLabel: ""
   };
   zoomControl.addEventListener("click", (event) => {
     const control = event.target.closest("[data-zoom]");
@@ -233,12 +191,8 @@ function createCanvas(section, key) {
   viewport.addEventListener("wheel", (event) => {
     event.preventDefault();
     stopViewAnimation(canvas);
-    if (event.ctrlKey || event.metaKey) {
-      zoomByWheel(canvas, event);
-      return;
-    }
-    const passedOn = scrollCanvas(canvas, event);
-    if (passedOn) list.scrollTop += passedOn;
+    if (event.ctrlKey || event.metaKey) zoomByWheel(canvas, event);
+    else panByWheel(canvas, event);
   }, { passive: false });
   viewport.addEventListener("gesturestart", (event) => {
     event.preventDefault();
@@ -255,8 +209,6 @@ function createCanvas(section, key) {
     pointer.gesture = null;
   });
   viewport.addEventListener("dragstart", (event) => event.preventDefault());
-  viewport.addEventListener("mouseenter", () => { pointer.hovered = canvas; });
-  viewport.addEventListener("mouseleave", () => { if (pointer.hovered === canvas) pointer.hovered = null; });
   viewport.addEventListener("mousedown", (event) => {
     if (event.target.closest(".canvas-zoom")) return;
     if (event.button !== 0 && event.button !== 1) return;
@@ -265,18 +217,6 @@ function createCanvas(section, key) {
     pointer.pan = { canvas, fromX: event.clientX, fromY: event.clientY, origin: { ...canvas.view }, moved: false };
   });
   return canvas;
-}
-
-function dropCanvas(canvas) {
-  cancelAnimationFrame(canvas.frame);
-  stopViewAnimation(canvas);
-  if (canvas.settleTimer) {
-    clearTimeout(canvas.settleTimer);
-    settleView(canvas);
-  }
-  if (pointer.pan?.canvas === canvas) pointer.pan = null;
-  if (pointer.hovered === canvas) pointer.hovered = null;
-  if (pointer.gesture?.canvas === canvas) pointer.gesture = null;
 }
 
 window.addEventListener("mousemove", (event) => {
@@ -298,46 +238,6 @@ window.addEventListener("mouseup", () => {
   renderCursor();
 });
 
-function topCanvas() {
-  const top = list.getBoundingClientRect().top + cssPixels("--file-header-height");
-  for (const section of shown.sections.values()) {
-    if (section.element.getBoundingClientRect().bottom > top) return section.canvas;
-  }
-  return null;
-}
-
-function keyAction(event, canvas) {
-  const commandHeld = event.metaKey || event.ctrlKey;
-  const zoom = zoomActionsFor(canvas);
-  if (event.shiftKey && event.code === "Digit1") return zoom.fit;
-  if (event.code === "Digit0" && (event.shiftKey || commandHeld)) return zoom.actual;
-  if (event.key === "=" || event.key === "+") return zoom.in;
-  if (event.key === "-" || event.key === "_") return zoom.out;
-  return null;
-}
-
-document.addEventListener("keydown", (event) => {
-  if (event.code === "Space") {
-    event.preventDefault();
-    setSpaceHeld(true);
-    return;
-  }
-  const canvas = pointer.hovered || topCanvas();
-  if (!canvas) return;
-  const action = keyAction(event, canvas);
-  if (!action) return;
-  event.preventDefault();
-  action();
-});
-
-document.addEventListener("keyup", (event) => {
-  if (event.code !== "Space" || !pointer.spaceHeld) return;
-  event.preventDefault();
-  setSpaceHeld(false);
-});
-
-window.addEventListener("blur", () => setSpaceHeld(false));
-
 function folderName(folder) {
   return folder.split("/").filter(Boolean).pop() || folder;
 }
@@ -352,6 +252,10 @@ function viewKey(id, file, sequence) {
 
 function chosenKey(id, file) {
   return `${id}\n${file}`;
+}
+
+function activeWatch() {
+  return shown.watches.find((watch) => watch.id === shown.activeId) || null;
 }
 
 function renderTabs() {
@@ -398,25 +302,28 @@ function renderStatus(watch) {
   statusLine.replaceChildren(where, state);
 }
 
-function fileHeader(file) {
-  const header = document.createElement("header");
-  header.className = "file-header";
-  header.title = file;
+function fileNames(file) {
   const slash = file.lastIndexOf("/");
   const name = document.createElement("span");
   name.className = "file-name";
   name.textContent = file.slice(slash + 1);
-  header.append(name);
-  if (slash > 0) {
-    const folder = document.createElement("span");
-    folder.className = "file-folder";
-    folder.textContent = file.slice(0, slash);
-    header.append(folder);
-  }
-  const steps = document.createElement("div");
-  steps.className = "file-steps";
-  steps.innerHTML = `<button type="button" class="file-step" data-step="-1" aria-label="Previous file">↑</button><button type="button" class="file-step" data-step="1" aria-label="Next file">↓</button>`;
-  header.append(steps);
+  if (slash <= 0) return [name];
+  const folder = document.createElement("span");
+  folder.className = "file-folder";
+  folder.textContent = file.slice(0, slash);
+  return [name, folder];
+}
+
+function fileHeader(file, opensFull) {
+  const header = document.createElement("header");
+  header.className = "file-header";
+  header.title = file;
+  header.append(...fileNames(file));
+  const actions = document.createElement("div");
+  actions.className = "file-actions";
+  actions.innerHTML = `<button type="button" class="file-step" data-step="-1" aria-label="Previous file">↑</button><button type="button" class="file-step" data-step="1" aria-label="Next file">↓</button>`;
+  if (opensFull) actions.insertAdjacentHTML("beforeend", `<button type="button" class="file-full" aria-label="Full screen">⤢</button>`);
+  header.append(actions);
   return header;
 }
 
@@ -428,13 +335,25 @@ function stepSections() {
   });
 }
 
-list.addEventListener("click", (event) => {
-  const step = event.target.closest(".file-step");
-  if (!step) return;
-  const sections = [...list.querySelectorAll(".file-section")];
-  const target = sections[sections.indexOf(step.closest(".file-section")) + Number(step.dataset.step)];
-  if (target) list.scrollTop = target.offsetTop;
-});
+function renderGraphTabs(nav, graphs, active) {
+  nav.replaceChildren(...graphs.map((graph) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "graph-tab" + (graph.id === active ? " is-active" : "");
+    tab.dataset.sequence = graph.id;
+    tab.textContent = graph.name;
+    return tab;
+  }));
+}
+
+function chosenSequence(watchId, file, graphs) {
+  const chosen = shown.chosen.get(chosenKey(watchId, file));
+  return graphs.some((graph) => graph.id === chosen) ? chosen : graphs[0]?.id ?? null;
+}
+
+async function drawingOf(watchId, sequence) {
+  return (await api(`api/drawing?${query({ id: watchId, sequence })}`)).text();
+}
 
 function createSection(watch, file) {
   const element = document.createElement("section");
@@ -442,52 +361,21 @@ function createSection(watch, file) {
   element.dataset.path = file;
   const graphTabs = document.createElement("nav");
   graphTabs.className = "graph-tabs";
-  element.append(fileHeader(file), graphTabs);
-  const section = { element, graphTabs, file, watchId: watch.id, graphs: [], sequence: null, canvas: createCanvas(element, "") };
-  graphTabs.addEventListener("click", (event) => {
-    const tab = event.target.closest(".graph-tab");
-    if (!tab || tab.dataset.sequence === section.sequence) return;
-    shown.chosen.set(chosenKey(section.watchId, section.file), tab.dataset.sequence);
-    showGraph(section, shown.watches.find((watch) => watch.id === section.watchId));
-  });
-  return section;
-}
-
-function renderGraphTabs(section) {
-  section.graphTabs.replaceChildren(...section.graphs.map((graph) => {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = "graph-tab" + (graph.id === section.sequence ? " is-active" : "");
-    tab.dataset.sequence = graph.id;
-    tab.textContent = graph.name;
-    return tab;
-  }));
-}
-
-function chosenSequence(section) {
-  const chosen = shown.chosen.get(chosenKey(section.watchId, section.file));
-  return section.graphs.some((graph) => graph.id === chosen) ? chosen : section.graphs[0]?.id ?? null;
+  const picture = document.createElement("div");
+  picture.className = "graph-picture";
+  element.append(fileHeader(file, true), graphTabs, picture);
+  return { element, graphTabs, picture, file, watchId: watch.id, graphs: [], sequence: null, version: -1 };
 }
 
 async function showGraph(section, watch) {
-  if (!watch) return;
-  const sequence = chosenSequence(section);
-  const canvas = section.canvas;
-  const fresh = sequence !== section.sequence;
-  if (!fresh && canvas.version === watch.version) return;
+  const sequence = chosenSequence(section.watchId, section.file, section.graphs);
+  if (sequence === section.sequence && section.version === watch.version) return;
   section.sequence = sequence;
-  renderGraphTabs(section);
-  const svg = await (await api(`api/drawing?${query({ id: watch.id, sequence })}`)).text();
+  renderGraphTabs(section.graphTabs, section.graphs, sequence);
+  const svg = await drawingOf(watch.id, sequence);
   if (section.sequence !== sequence) return;
-  if (fresh && canvas.key) {
-    if (canvas.settleTimer) {
-      clearTimeout(canvas.settleTimer);
-      settleView(canvas);
-    }
-  }
-  canvas.key = viewKey(watch.id, section.file, sequence);
-  placeDrawing(canvas, svg, fresh);
-  canvas.version = watch.version;
+  section.picture.innerHTML = svg;
+  section.version = watch.version;
 }
 
 function notReadSection({ path, reason }) {
@@ -497,7 +385,7 @@ function notReadSection({ path, reason }) {
   const note = document.createElement("p");
   note.className = "file-not-read";
   note.textContent = `Calls not read: ${reason}`;
-  element.append(fileHeader(path), note);
+  element.append(fileHeader(path, false), note);
   return element;
 }
 
@@ -508,20 +396,8 @@ function placeNotRead(watch) {
 }
 
 function dropSections() {
-  for (const section of shown.sections.values()) {
-    dropCanvas(section.canvas);
-    section.element.remove();
-  }
+  for (const section of shown.sections.values()) section.element.remove();
   shown.sections.clear();
-}
-
-function placeDrawing(canvas, svg, fresh) {
-  canvas.world.innerHTML = svg;
-  canvas.viewport.style.height = `${fittedHeight(canvas)}px`;
-  if (!fresh) return;
-  setView(canvas, shown.views.get(canvas.key) || widthFilledView(canvas));
-  flushView(canvas);
-  shown.views.set(canvas.key, { ...canvas.view });
 }
 
 async function drawFiles(watch, ticket) {
@@ -535,7 +411,6 @@ async function drawFiles(watch, ticket) {
   const wanted = new Set(watch.files.map((file) => file.path));
   for (const [path, section] of shown.sections) {
     if (wanted.has(path)) continue;
-    dropCanvas(section.canvas);
     section.element.remove();
     shown.sections.delete(path);
   }
@@ -557,9 +432,151 @@ async function drawFiles(watch, ticket) {
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
 }
+
 function sectionOf(path) {
   return [...list.querySelectorAll(".file-section")].find((section) => section.dataset.path === path) || null;
 }
+
+list.addEventListener("click", (event) => {
+  const step = event.target.closest(".file-step");
+  if (step) {
+    const sections = [...list.querySelectorAll(".file-section")];
+    const target = sections[sections.indexOf(step.closest(".file-section")) + Number(step.dataset.step)];
+    if (target) list.scrollTop = target.offsetTop;
+    return;
+  }
+  const full = event.target.closest(".file-full");
+  if (full) {
+    openFull(full.closest(".file-section").dataset.path);
+    return;
+  }
+  const tab = event.target.closest(".graph-tab");
+  if (!tab) return;
+  const section = shown.sections.get(tab.closest(".file-section").dataset.path);
+  const watch = activeWatch();
+  if (!section || !watch || tab.dataset.sequence === section.sequence) return;
+  shown.chosen.set(chosenKey(section.watchId, section.file), tab.dataset.sequence);
+  showGraph(section, watch);
+});
+
+const stage = document.createElement("div");
+stage.className = "full-view";
+stage.hidden = true;
+const stageBar = document.createElement("header");
+stageBar.className = "full-bar";
+const stageNames = document.createElement("div");
+stageNames.className = "full-names";
+const stageClose = document.createElement("button");
+stageClose.type = "button";
+stageClose.className = "full-close";
+stageClose.setAttribute("aria-label", "Leave full screen");
+stageClose.textContent = "×";
+stageBar.append(stageNames, stageClose);
+const stageTabs = document.createElement("nav");
+stageTabs.className = "graph-tabs";
+stage.append(stageBar, stageTabs);
+const stageCanvas = createCanvas(stage);
+document.body.append(stage);
+
+async function showFullGraph(watch) {
+  const full = shown.full;
+  const sequence = chosenSequence(full.watchId, full.file, full.graphs);
+  if (sequence === full.sequence && full.version === watch.version) return;
+  const fresh = sequence !== full.sequence;
+  full.sequence = sequence;
+  renderGraphTabs(stageTabs, full.graphs, sequence);
+  const svg = await drawingOf(watch.id, sequence);
+  if (shown.full !== full || full.sequence !== sequence) return;
+  if (fresh && stageCanvas.settleTimer) {
+    clearTimeout(stageCanvas.settleTimer);
+    settleView(stageCanvas);
+  }
+  stageCanvas.world.innerHTML = svg;
+  full.version = watch.version;
+  if (!fresh) return;
+  stageCanvas.key = viewKey(watch.id, full.file, sequence);
+  setView(stageCanvas, shown.views.get(stageCanvas.key) || widthFilledView(stageCanvas));
+  flushView(stageCanvas);
+}
+
+function openFull(path) {
+  const watch = activeWatch();
+  const section = shown.sections.get(path);
+  if (!watch || !section) return;
+  shown.full = { watchId: watch.id, file: path, graphs: section.graphs, sequence: null, version: -1 };
+  stageNames.replaceChildren(...fileNames(path));
+  stage.hidden = false;
+  stage.requestFullscreen?.().catch(() => {});
+  showFullGraph(watch);
+}
+
+function closeFull() {
+  if (!shown.full) return;
+  if (stageCanvas.settleTimer) {
+    clearTimeout(stageCanvas.settleTimer);
+    settleView(stageCanvas);
+  }
+  stopViewAnimation(stageCanvas);
+  if (pointer.pan?.canvas === stageCanvas) pointer.pan = null;
+  pointer.gesture = null;
+  const { file } = shown.full;
+  shown.full = null;
+  stageCanvas.key = "";
+  stage.hidden = true;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  const section = shown.sections.get(file);
+  if (section) showGraph(section, activeWatch());
+}
+
+function refreshFull(watch) {
+  const full = shown.full;
+  if (!full) return;
+  const file = watch?.id === full.watchId ? watch.files.find((candidate) => candidate.path === full.file) : null;
+  if (!file) {
+    closeFull();
+    return;
+  }
+  full.graphs = file.graphs;
+  showFullGraph(watch);
+}
+
+stageClose.addEventListener("click", closeFull);
+
+stageTabs.addEventListener("click", (event) => {
+  const tab = event.target.closest(".graph-tab");
+  const full = shown.full;
+  const watch = activeWatch();
+  if (!tab || !full || !watch || tab.dataset.sequence === full.sequence) return;
+  shown.chosen.set(chosenKey(full.watchId, full.file), tab.dataset.sequence);
+  showFullGraph(watch);
+});
+
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) closeFull();
+});
+
+function keyAction(event, canvas) {
+  const commandHeld = event.metaKey || event.ctrlKey;
+  const zoom = zoomActionsFor(canvas);
+  if (event.shiftKey && event.code === "Digit1") return zoom.fit;
+  if (event.code === "Digit0" && (event.shiftKey || commandHeld)) return zoom.actual;
+  if (event.key === "=" || event.key === "+") return zoom.in;
+  if (event.key === "-" || event.key === "_") return zoom.out;
+  return null;
+}
+
+document.addEventListener("keydown", (event) => {
+  if (!shown.full) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeFull();
+    return;
+  }
+  const action = keyAction(event, stageCanvas);
+  if (!action) return;
+  event.preventDefault();
+  action();
+});
 
 function treeOf(changed) {
   const root = { folders: new Map(), files: [] };
@@ -653,7 +670,7 @@ changeTree.addEventListener("click", (event) => {
     const key = folder.dataset.folder;
     if (shown.folded.has(key)) shown.folded.delete(key);
     else shown.folded.add(key);
-    renderTree(shown.watches.find((watch) => watch.id === shown.activeId));
+    renderTree(activeWatch());
     return;
   }
   const file = event.target.closest(".tree-row.is-file:not(.is-quiet)");
@@ -673,10 +690,11 @@ async function refresh() {
   for (const key of shown.folded) if (!ids.has(key.split("\n")[0])) shown.folded.delete(key);
   for (const id of shown.scrolls.keys()) if (!ids.has(id)) shown.scrolls.delete(id);
   if (!ids.has(shown.activeId)) shown.activeId = watches[0]?.id ?? null;
-  const active = watches.find((watch) => watch.id === shown.activeId);
+  const active = activeWatch();
   document.body.classList.toggle("is-empty", !active);
   renderTabs();
   renderStatus(active);
+  refreshFull(active);
   await drawFiles(active, ticket);
   if (ticket !== shown.ticket) return;
   renderTree(active);
@@ -692,12 +710,6 @@ tabs.addEventListener("click", async (event) => {
   shown.activeId = tab.dataset.id;
   await refresh();
 });
-
-new ResizeObserver(() => {
-  for (const section of shown.sections.values()) {
-    section.canvas.viewport.style.height = `${fittedHeight(section.canvas)}px`;
-  }
-}).observe(list);
 
 new EventSource("api/events").addEventListener("message", refresh);
 await refresh();
