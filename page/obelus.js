@@ -1265,12 +1265,12 @@ function fileRow(depth, name, file) {
   const row = treeRow(depth, `is-file${quiet ? " is-quiet" : ""}${file.status === "removed" ? " is-removed" : ""}`);
   row.dataset.path = file.path;
   row.title = file.path;
-  const dot = document.createElement("span");
-  dot.className = `tree-dot ${file.status}`;
+  const foldColumn = document.createElement("span");
+  foldColumn.className = "tree-fold";
   const label = document.createElement("span");
-  label.className = "tree-name";
+  label.className = `tree-name ${file.status}`;
   label.textContent = name;
-  row.append(dot, label, countsOf(file.added, file.removed));
+  row.append(foldColumn, label, countsOf(file.added, file.removed));
   return row;
 }
 

@@ -66,10 +66,9 @@ button { font: inherit; color: inherit; }
 .tree-row.is-folder:hover, .tree-row.is-file:not(.is-quiet):hover { background: rgba(0, 0, 0, 0.05); }
 .tree-row.is-quiet { color: var(--subtle); opacity: 0.6; }
 .tree-fold { flex: none; width: 12px; color: var(--subtle); text-align: center; }
-.tree-dot { flex: none; width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--subtle); }
-.tree-dot.new { background: var(--new); }
-.tree-dot.changed { background: var(--changed); }
-.tree-dot.removed { background: var(--removed); }
+.tree-name.new { color: var(--new); }
+.tree-name.changed { color: var(--changed); }
+.tree-name.removed { color: var(--removed); }
 .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tree-row.is-removed .tree-name { text-decoration: line-through; }
 .tree-counts { flex: none; margin-left: auto; display: flex; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
