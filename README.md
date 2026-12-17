@@ -1,11 +1,8 @@
 # Obelus
 
-Obelus draws what changed in a git checkout. It finds the functions that changed and the calls between them, then shows them as diagrams:
+Obelus shows what changed in a git checkout: the diff of each changed file, and a change map. The change map is the Component level of the [C4 model](https://c4model.com). It has a box for each folder with changed functions and an arrow for each folder that calls another.
 
-- **Sequence diagrams**: one for each changed entry function, showing the calls it makes in order.
-- **A component diagram**: the Component level of the [C4 model](https://c4model.com). It has a box for each folder with changed functions and an arrow for each folder that calls another.
-
-Obelus watches the folder and redraws the diagrams when a file changes. It reads committed, uncommitted and untracked files.
+Obelus watches the folder and updates when a file changes. It reads committed, uncommitted and untracked files.
 
 Calls come from each language's own language server, not from text matching.
 
@@ -54,8 +51,8 @@ Open the page to see the watch. The page has five views, from left to right:
 - **Branches**: every watch. Click one to show it.
 - **History**: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
 - **Files**: the changed files as a tree.
-- **Diffs**: each changed file with its diff, or its sequence diagrams. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
-- **Change map**: the component diagram. Each folder is a frame inside its parent folder's frame.
+- **Diffs**: each changed file with its diff. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
+- **Change map**: the change map. Each folder is a frame inside its parent folder's frame.
 
 The views sit in at most four panes, so at least two views share a pane. Diffs and Change map share one at the start. Each view has a tab at the top of its pane. Click a tab to choose which view a shared pane shows. Drag a tab onto another pane's tabs, or onto the middle of that pane, to move the view into that pane. Drag a tab to the left or right edge of a pane to give the view its own pane beside it, when there are fewer than four. A pane with one view is 15% of the page, a pane with two or more views fills the rest, and an empty 52-pixel column sits on the left. Obelus keeps the layout in its settings.
 
@@ -96,20 +93,17 @@ Commit names such as `HEAD` and `@{upstream}` are looked up again on every redra
 | `obelus watch <folder> [<comparison>]` | Starts watching a git checkout |
 | `obelus diff <id> <comparison>` | Sets which changes a watch counts |
 | `obelus watches` | Lists the watches and the page's URL |
-| `obelus read <id> [--file <path>]` | Prints a watch's graph as JSON |
-| `obelus draw <id> [--file <path>]` | Prints a watch's graph as SVG |
+| `obelus read <id>` | Prints a watch's changed files and change map as JSON |
 | `obelus unwatch <id>` | Stops a watch |
-| `obelus graph <folder> <out> [<comparison>]` | Writes `sequences.json` and `sequences.svg` once, with no engine |
+| `obelus graph <folder> <out> [<comparison>]` | Writes `changes.json` and `change-map.svg` once, with no engine |
 | `obelus mcp` | Serves the Obelus tools to an agent over stdio |
-
-With `--file`, `read` and `draw` keep only the sequences that pass through that file.
 
 ## Use with an agent
 
 `obelus mcp` is an MCP server. It gives an agent four tools:
 
 - `start_watching`: watch a folder with a comparison.
-- `read_graph`: read the changed functions and their calls as JSON.
+- `read_changes`: read the changed files and the change map as JSON.
 - `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstRebase` (with an optional `onto`) `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`), `againstBranch` (with `b` and an optional `a`) or `commits` (with `ids` and an optional `uncommitted`).
 - `stop_watching`: stop a watch.
 
@@ -126,14 +120,14 @@ Keep `obelus serve` running. The agent's watches show on the same page.
 ```
 src/            the obelus binary
   api/          CLI, HTTP page server, MCP server, local socket
-  service/      the engine: watches, builds and drawings
+  service/      the engine: watches and builds
   domain/       watch and build records
   infra/        git, file watcher, SQLite store, language servers, highlighting
 page/           the page (HTML, CSS, JS), built into the binary
 
-core/draw       turns diagram data into SVG
+core/draw       turns the change map into SVG
    │ uses
-core/uml        the call graph, and the sequence and component data built from it
+core/uml        the call graph, and the change map built from it
    │ uses
 core/diff       line diffs and word-level matching
 ```

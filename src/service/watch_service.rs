@@ -45,8 +45,8 @@ pub struct Watching {
 }
 
 fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Arc<Built>, String> {
-    let sequences = uml::build(repo, languages).map_err(|error| error.0)?;
-    Built::of(sequences).map(Arc::new)
+    let change_set = uml::change_set(repo, languages).map_err(|error| error.0)?;
+    Built::of(change_set).map(Arc::new)
 }
 
 fn comparison_shown(comparison: &Comparison, compared: Option<&str>) -> String {
@@ -351,21 +351,8 @@ impl Watching {
         }
     }
 
-    pub fn read_graph(&self, id: &str, file: Option<&str>) -> Result<String, PortError> {
-        let built = self.settled(id)?;
-        match file {
-            None => Ok(built.json.clone()),
-            Some(path) => serde_json::to_string_pretty(&built.sequences.through_file(path))
-                .map_err(|error| PortError(error.to_string())),
-        }
-    }
-
-    pub fn draw(&self, id: &str, file: Option<&str>, fonts: Fonts) -> Result<String, PortError> {
-        let built = self.settled(id)?;
-        Ok(match file {
-            None => draw::svg(&built.sequences, fonts),
-            Some(path) => draw::svg(&built.sequences.through_file(path), fonts),
-        })
+    pub fn read_changes(&self, id: &str) -> Result<String, PortError> {
+        Ok(self.settled(id)?.json.clone())
     }
 
     pub fn diff(&self, id: &str, file: &str) -> Result<String, PortError> {
@@ -470,18 +457,12 @@ impl Watching {
         serde_json::to_string(&marks).map_err(|error| PortError(error.to_string()))
     }
 
-    pub fn components(&self, id: &str) -> Result<String, PortError> {
+    pub fn change_map(&self, id: &str) -> Result<String, PortError> {
         let built = self.latest(id)?;
-        Ok(draw::components_svg(&built.sequences, Fonts::Named))
-    }
-
-    pub fn drawing(&self, id: &str, sequence: &str) -> Result<String, PortError> {
-        let built = self.latest(id)?;
-        let single = built
-            .sequences
-            .single(sequence)
-            .ok_or_else(|| PortError(format!("watch {id} has no graph {sequence}")))?;
-        Ok(draw::svg(&single, Fonts::Named))
+        Ok(draw::change_map_svg(
+            &built.change_set.change_map,
+            Fonts::Named,
+        ))
     }
 
     pub fn shown(&self) -> Vec<Shown> {
@@ -503,12 +484,7 @@ impl Watching {
                     changed: latest
                         .as_ref()
                         .and_then(|outcome| outcome.as_ref().ok())
-                        .map(|built| built.sequences.files.clone())
-                        .unwrap_or_default(),
-                    files: latest
-                        .as_ref()
-                        .and_then(|outcome| outcome.as_ref().ok())
-                        .map(|built| built.drawn_files.clone())
+                        .map(|built| built.change_set.files.clone())
                         .unwrap_or_default(),
                     not_read: latest
                         .and_then(Result::ok)

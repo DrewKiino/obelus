@@ -1,17 +1,14 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 
-use draw::Fonts;
 use serde_json::Value;
 
 use crate::api::dto::protocol::{
-    DRAW, LIST_WATCHES, READ_GRAPH, SET_DIFF, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply,
+    LIST_WATCHES, READ_CHANGES, SET_DIFF, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply,
     decode, encode,
 };
 use crate::service::watch_service::Watching;
 use uml::Comparison;
-
-const EMBEDDED_FONTS: &str = "embedded";
 
 fn text_argument<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String> {
     arguments[name]
@@ -20,17 +17,9 @@ fn text_argument<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String
         .ok_or_else(|| format!("{name} is required"))
 }
 
-fn optional_argument<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
-    arguments[name].as_str().filter(|value| !value.is_empty())
-}
-
 fn comparison_argument(arguments: &Value) -> Result<Comparison, String> {
     serde_json::from_value(arguments["comparison"].clone())
         .map_err(|error| format!("comparison: {error}"))
-}
-
-fn file_argument(arguments: &Value) -> Option<&str> {
-    optional_argument(arguments, "file")
 }
 
 fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
@@ -60,25 +49,11 @@ fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
             watching.stop(id).map_err(|error| error.0)?;
             Ok(format!("watch {id} stopped"))
         }
-        READ_GRAPH => watching
-            .read_graph(text_argument(arguments, "id")?, file_argument(arguments))
+        READ_CHANGES => watching
+            .read_changes(text_argument(arguments, "id")?)
             .map_err(|error| error.0),
         LIST_WATCHES => {
             serde_json::to_string_pretty(&watching.shown()).map_err(|error| error.to_string())
-        }
-        DRAW => {
-            let fonts = if arguments["fonts"] == EMBEDDED_FONTS {
-                Fonts::Embedded
-            } else {
-                Fonts::Named
-            };
-            watching
-                .draw(
-                    text_argument(arguments, "id")?,
-                    file_argument(arguments),
-                    fonts,
-                )
-                .map_err(|error| error.0)
         }
         other => Err(format!("obelus has no tool named {other}")),
     }

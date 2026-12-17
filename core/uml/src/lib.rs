@@ -2,10 +2,10 @@ pub mod graph;
 pub mod ports;
 pub mod sequences;
 
-pub use graph::build;
+pub use graph::{build, change_set};
 pub use ports::{
     Call, Changes, CommitSeries, Comparison, Function, Highlighter, Histories, Language, Languages,
     Liveness, Logged, LoggedCommit, Marks, Place, PlaceKind, Places, PortError, RangeDiff, RefKind,
     RefName, Repo, Repos, Series, Store, WatchRecord,
 };
-pub use sequences::Sequences;
+pub use sequences::{ChangeSet, Sequences};

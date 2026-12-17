@@ -2,7 +2,7 @@ use serde::Serialize;
 use uml::Comparison;
 use uml::sequences::ChangedFile;
 
-use crate::domain::build::{DrawnFile, NotRead};
+use crate::domain::build::NotRead;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +27,5 @@ pub struct Shown {
     pub version: u64,
     pub drawn: bool,
     pub changed: Vec<ChangedFile>,
-    pub files: Vec<DrawnFile>,
     pub not_read: Vec<NotRead>,
 }

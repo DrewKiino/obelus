@@ -223,22 +223,11 @@ fn handle(page: &Page, stream: TcpStream) {
                 Err(error) => refuse(stream, "409 Conflict", &error.0),
             }
         }
-        ("GET", "/api/drawing") => {
-            let (Some(id), Some(sequence)) =
-                (request.parameter("id"), request.parameter("sequence"))
-            else {
-                return refuse(stream, "400 Bad Request", "id and sequence are required");
-            };
-            match page.watching.drawing(id, sequence) {
-                Ok(svg) => respond(stream, "200 OK", "image/svg+xml", svg.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("GET", "/api/components") => {
+        ("GET", "/api/change_map") => {
             let Some(id) = request.parameter("id") else {
                 return refuse(stream, "400 Bad Request", "id is required");
             };
-            match page.watching.components(id) {
+            match page.watching.change_map(id) {
                 Ok(svg) => respond(stream, "200 OK", "image/svg+xml", svg.as_bytes()),
                 Err(error) => refuse(stream, "409 Conflict", &error.0),
             }

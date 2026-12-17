@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uml::{CommitSeries, Comparison, Languages, RangeDiff, Repo, Series};
 
 use crate::api::dto::protocol::{
-    DRAW, LIST_WATCHES, READ_GRAPH, SET_DIFF, START_WATCHING, STOP_WATCHING,
+    LIST_WATCHES, READ_CHANGES, SET_DIFF, START_WATCHING, STOP_WATCHING,
 };
 use crate::api::{client, mcp};
 use crate::common::paths::Paths;
@@ -156,16 +156,8 @@ pub fn watches(paths: &Paths) -> Result<(), String> {
     emit(&client::url(paths)?)
 }
 
-pub fn read(paths: &Paths, id: &str, file: Option<&str>) -> Result<(), String> {
-    emit(&asked(paths, READ_GRAPH, json!({"id": id, "file": file}))?)
-}
-
-pub fn draw(paths: &Paths, id: &str, file: Option<&str>) -> Result<(), String> {
-    emit(&asked(
-        paths,
-        DRAW,
-        json!({"id": id, "file": file, "fonts": "embedded"}),
-    )?)
+pub fn read(paths: &Paths, id: &str) -> Result<(), String> {
+    emit(&asked(paths, READ_CHANGES, json!({"id": id}))?)
 }
 
 pub fn unwatch(paths: &Paths, id: &str) -> Result<(), String> {
@@ -177,10 +169,9 @@ const USAGE: &str = "usage:
   obelus watch <folder> [<comparison>]         start watching a git checkout
   obelus diff <id> <comparison>                set which changes a watch counts
   obelus watches                               list watches and the page's URL
-  obelus read <id> [--file <path>]             print a watch's graph as JSON
-  obelus draw <id> [--file <path>]             print a watch's graph as SVG
+  obelus read <id>                            print a watch's changes and change map as JSON
   obelus unwatch <id>                          stop a watch
-  obelus graph <folder> <out> [<comparison>]   write sequences.json and sequences.svg once
+  obelus graph <folder> <out> [<comparison>]   write changes.json and change-map.svg once
   obelus mcp                                   serve the obelus tools to an agent over stdio
 
 comparison, uncommitted when left out:
@@ -203,19 +194,16 @@ fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String>
         swift_cache: paths.swift_cache(),
     }
     .for_folder(&repo.reading_folder().map_err(|error| error.0)?);
-    let sequences = uml::build(&repo, &mut languages).map_err(|error| error.0)?;
+    let change_set = uml::change_set(&repo, &mut languages).map_err(|error| error.0)?;
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    let json = serde_json::to_string_pretty(&sequences).map_err(|error| error.to_string())?;
-    std::fs::write(out.join("sequences.json"), json).map_err(|error| error.to_string())?;
+    let json = serde_json::to_string_pretty(&change_set).map_err(|error| error.to_string())?;
+    std::fs::write(out.join("changes.json"), json).map_err(|error| error.to_string())?;
     std::fs::write(
-        out.join("sequences.svg"),
-        draw::svg(&sequences, Fonts::Embedded),
+        out.join("change-map.svg"),
+        draw::change_map_svg(&change_set.change_map, Fonts::Embedded),
     )
     .map_err(|error| error.to_string())?;
-    for problem in draw::problems(&sequences) {
-        eprintln!("obelus: {problem}");
-    }
     println!("{}", out.display());
     Ok(())
 }
@@ -238,10 +226,7 @@ pub fn run(arguments: &[String]) -> Result<(), String> {
             set_diff(&Paths::from_home()?, id, &comparison_of(comparison)?)
         }
         ["watches"] => watches(&Paths::from_home()?),
-        ["read", id] => read(&Paths::from_home()?, id, None),
-        ["read", id, "--file", file] => read(&Paths::from_home()?, id, Some(file)),
-        ["draw", id] => draw(&Paths::from_home()?, id, None),
-        ["draw", id, "--file", file] => draw(&Paths::from_home()?, id, Some(file)),
+        ["read", id] => read(&Paths::from_home()?, id),
         ["unwatch", id] => unwatch(&Paths::from_home()?, id),
         _ => Err(USAGE.to_string()),
     }

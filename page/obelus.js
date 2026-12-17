@@ -31,7 +31,7 @@ const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", folders: new Map(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -253,12 +253,8 @@ function tabTitle(watch) {
   return watch.branch && watch.branch !== "HEAD" ? watch.branch : folderName(watch.folder);
 }
 
-function viewKey(id, file, sequence) {
-  return `${id}\n${file}\n${sequence}`;
-}
-
-function chosenKey(id, file) {
-  return `${id}\n${file}`;
+function viewKey(id, file, drawing) {
+  return `${id}\n${file}\n${drawing}`;
 }
 
 function activeWatch() {
@@ -311,14 +307,10 @@ function renderStatus(watch) {
 
 const reviewBar = document.querySelector(".review-bar");
 const largeDiffLines = 500;
-const showKinds = ["diffs", "graphs"];
-let showingKind = showKinds.includes(localStorage.getItem("obelus.show")) ? localStorage.getItem("obelus.show") : "diffs";
 const icons = {
-  maximize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>`,
   chevron: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`,
   minimize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg>`
 };
-const changeMapSequence = "components";
 const sectionOfElement = new WeakMap();
 
 function fileNames(file) {
@@ -342,31 +334,11 @@ function fileHeader(file) {
   fold.className = "file-fold";
   fold.innerHTML = icons.chevron;
   header.append(fold, ...fileNames(file));
-  const actions = document.createElement("div");
-  actions.className = "file-actions";
-  actions.innerHTML = `<button type="button" class="file-full" aria-label="Expand the graph" title="Expand the graph">${icons.maximize}</button>`;
-  header.append(actions);
   return header;
 }
 
-function renderGraphTabs(nav, graphs, active) {
-  nav.replaceChildren(...graphs.map((graph) => {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = "graph-tab" + (graph.id === active ? " is-active" : "");
-    tab.dataset.sequence = graph.id;
-    tab.textContent = graph.name;
-    return tab;
-  }));
-}
-
-function chosenSequence(watchId, file, graphs) {
-  const chosen = shown.chosen.get(chosenKey(watchId, file));
-  return graphs.some((graph) => graph.id === chosen) ? chosen : graphs[0]?.id ?? null;
-}
-
-async function drawingOf(watchId, sequence) {
-  return (await api(`api/drawing?${query({ id: watchId, sequence })}`)).text();
+async function changeMapOf(watchId) {
+  return (await api(`api/change_map?${query({ id: watchId })}`)).text();
 }
 
 function createSection(watchId, file) {
@@ -375,39 +347,14 @@ function createSection(watchId, file) {
   element.dataset.path = file;
   const diffBox = document.createElement("div");
   diffBox.className = "file-diff";
-  const graphBox = document.createElement("div");
-  graphBox.className = "file-graph";
-  const graphTabs = document.createElement("nav");
-  graphTabs.className = "graph-tabs";
-  const picture = document.createElement("div");
-  picture.className = "graph-picture";
   const note = document.createElement("p");
   note.className = "file-not-read";
-  graphBox.append(graphTabs, picture, note);
-  element.append(fileHeader(file), diffBox, graphBox);
-  const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, renderedDiff: null, large: false, open: false, near: false };
+  element.append(fileHeader(file), note, diffBox);
+  const section = { element, diffBox, note, file, watchId, diffVersion: -1, diff: null, renderedDiff: null, large: false, open: false, near: false };
   sectionOfElement.set(element, section);
   nearObserver.observe(element);
   sectionResize.observe(element);
   return section;
-}
-
-async function showGraph(section, watch) {
-  if (!watch) return;
-  if (!section.graphs.length) {
-    section.sequence = null;
-    section.graphTabs.replaceChildren();
-    section.picture.replaceChildren();
-    return;
-  }
-  const sequence = chosenSequence(section.watchId, section.file, section.graphs);
-  if (sequence === section.sequence && section.version === watch.version) return;
-  section.sequence = sequence;
-  renderGraphTabs(section.graphTabs, section.graphs, sequence);
-  const svg = await drawingOf(watch.id, sequence);
-  if (section.sequence !== sequence) return;
-  section.picture.innerHTML = svg;
-  section.version = watch.version;
 }
 
 function paintedCode(text, marks, tokens, className) {
@@ -552,7 +499,7 @@ function renderDiff(section) {
 }
 
 async function loadDiff(section, watch) {
-  if (!watch || showingKind !== "diffs" || section.diffVersion === watch.version) return;
+  if (!watch || section.diffVersion === watch.version) return;
   const version = watch.version;
   section.diffVersion = version;
   try {
@@ -638,7 +585,6 @@ async function drawFiles(watch, ticket) {
     shown.listedId = watch?.id ?? null;
   }
   if (!watch) return;
-  const graphsOf = new Map(watch.files.map((file) => [file.path, file.graphs]));
   const ordered = orderedFiles(treeOf(watch.changed), []);
   const wanted = new Set(ordered.map((file) => file.path));
   for (const [path, section] of shown.sections) {
@@ -647,24 +593,18 @@ async function drawFiles(watch, ticket) {
     shown.sections.delete(path);
   }
   const firstPlacing = shown.sections.size === 0;
-  const placing = [];
   for (const file of ordered) {
     let section = shown.sections.get(file.path);
     if (!section) {
       section = createSection(watch.id, file.path);
       shown.sections.set(file.path, section);
     }
-    section.graphs = graphsOf.get(file.path) ?? [];
     section.large = file.added + file.removed > largeDiffLines;
     showFolding(section);
-    section.element.classList.toggle("has-graph", section.graphs.length > 0);
-    section.element.classList.toggle("is-not-read", Boolean(file.not_read));
     section.note.textContent = file.not_read ? `Calls not read: ${file.not_read}` : "";
     list.append(section.element);
-    placing.push(showGraph(section, watch));
     loadDiff(section, watch);
   }
-  await Promise.all(placing);
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
   renderSteps();
@@ -692,29 +632,9 @@ function renderSteps() {
   reviewBar.querySelector('[data-step="1"]').disabled = index < 0 || index >= sections.length - 1;
 }
 
-function applyShowing() {
-  document.body.classList.toggle("show-graphs", showingKind === "graphs");
-  scheduleMinimap();
-  for (const choice of reviewBar.querySelectorAll(".review-choice")) {
-    choice.setAttribute("aria-pressed", String(choice.dataset.show === showingKind));
-  }
-}
-
 reviewBar.addEventListener("click", (event) => {
-  const choice = event.target.closest(".review-choice");
-  if (choice) {
-    if (choice.dataset.show === showingKind) return;
-    showingKind = choice.dataset.show;
-    localStorage.setItem("obelus.show", showingKind);
-    applyShowing();
-    const watch = activeWatch();
-    for (const section of shown.sections.values()) loadDiff(section, watch);
-    renderTree(watch);
-    renderSteps();
-    return;
-  }
   const step = event.target.closest(".review-step");
-  if (!step || shown.full) return;
+  if (!step) return;
   const sections = shownSections();
   const index = currentSectionIndex(sections);
   if (index < 0) return;
@@ -823,7 +743,7 @@ function drawMinimapRow(context, row, y, width, colors) {
 }
 
 function drawMinimap() {
-  if (showingKind !== "diffs" || minimap.offsetParent === null) return;
+  if (minimap.offsetParent === null) return;
   const width = minimap.clientWidth;
   const geometry = minimapGeometry();
   minimapOffset = geometry.offset;
@@ -1050,7 +970,6 @@ findField.addEventListener("keydown", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
-  if (showingKind !== "diffs" || shown.full) return;
   event.preventDefault();
   findField.focus();
   findField.select();
@@ -1067,109 +986,8 @@ list.addEventListener("click", (event) => {
   if (fold) {
     const section = sectionOfElement.get(fold.closest(".file-section"));
     if (section) setOpen(section, isFolded(section));
-    return;
   }
-  const full = event.target.closest(".file-full");
-  if (full) {
-    openFull(full.closest(".file-section").dataset.path);
-    return;
-  }
-  const tab = event.target.closest(".graph-tab");
-  if (!tab) return;
-  const section = shown.sections.get(tab.closest(".file-section").dataset.path);
-  const watch = activeWatch();
-  if (!section || !watch || tab.dataset.sequence === section.sequence) return;
-  shown.chosen.set(chosenKey(section.watchId, section.file), tab.dataset.sequence);
-  showGraph(section, watch);
 });
-
-const stage = document.createElement("div");
-stage.className = "full-view";
-stage.hidden = true;
-const stageBar = document.createElement("header");
-stageBar.className = "full-bar";
-const stageClose = document.createElement("button");
-stageClose.type = "button";
-stageClose.className = "full-close";
-stageClose.setAttribute("aria-label", "Collapse the graph");
-stageClose.title = "Collapse the graph";
-stageClose.innerHTML = icons.minimize;
-const stageNames = document.createElement("div");
-stageNames.className = "full-names";
-stageBar.append(stageNames, stageClose);
-const stageTabs = document.createElement("nav");
-stageTabs.className = "graph-tabs";
-stage.append(stageBar, stageTabs);
-const stageCanvas = createCanvas(stage);
-review.append(stage);
-
-async function showFullGraph(watch) {
-  const full = shown.full;
-  const sequence = chosenSequence(full.watchId, full.file, full.graphs);
-  if (sequence === full.sequence && full.version === watch.version) return;
-  const fresh = sequence !== full.sequence;
-  full.sequence = sequence;
-  renderGraphTabs(stageTabs, full.graphs, sequence);
-  const svg = await drawingOf(watch.id, sequence);
-  if (shown.full !== full || full.sequence !== sequence) return;
-  if (fresh && stageCanvas.settleTimer) {
-    clearTimeout(stageCanvas.settleTimer);
-    settleView(stageCanvas);
-  }
-  stageCanvas.world.innerHTML = svg;
-  full.version = watch.version;
-  if (!fresh) return;
-  stageCanvas.key = viewKey(watch.id, full.file, sequence);
-  setView(stageCanvas, shown.views.get(stageCanvas.key) || widthFilledView(stageCanvas));
-  flushView(stageCanvas);
-}
-
-function openStage(watch, full, names) {
-  shown.full = full;
-  stageNames.replaceChildren(...names);
-  stage.hidden = false;
-  document.body.classList.add("is-expanded");
-  showFullGraph(watch);
-}
-
-function openFull(path) {
-  const watch = activeWatch();
-  const section = shown.sections.get(path);
-  if (!watch || !section) return;
-  openStage(watch, { watchId: watch.id, file: path, graphs: section.graphs, sequence: null, version: -1 }, fileNames(path));
-}
-
-function closeFull() {
-  if (!shown.full) return;
-  if (stageCanvas.settleTimer) {
-    clearTimeout(stageCanvas.settleTimer);
-    settleView(stageCanvas);
-  }
-  stopViewAnimation(stageCanvas);
-  if (pointer.pan?.canvas === stageCanvas) pointer.pan = null;
-  pointer.gesture = null;
-  const { file } = shown.full;
-  shown.full = null;
-  stageCanvas.key = "";
-  stage.hidden = true;
-  document.body.classList.remove("is-expanded");
-  const section = shown.sections.get(file);
-  if (section) showGraph(section, activeWatch());
-}
-
-function refreshFull(watch) {
-  const full = shown.full;
-  if (!full) return;
-  const file = watch?.id === full.watchId ? watch.files.find((candidate) => candidate.path === full.file) : null;
-  if (!file) {
-    closeFull();
-    return;
-  }
-  full.graphs = file.graphs;
-  showFullGraph(watch);
-}
-
-stageClose.addEventListener("click", closeFull);
 
 const changeMapCanvas = createCanvas(document.querySelector(".change-map"));
 const changeMap = { watchId: null, version: -1, placed: false };
@@ -1191,7 +1009,7 @@ async function showChangeMap(watch) {
   if (watch.id === changeMap.watchId && watch.version === changeMap.version) return;
   const fresh = watch.id !== changeMap.watchId;
   Object.assign(changeMap, { watchId: watch.id, version: watch.version });
-  const svg = await (await api(`api/components?${query({ id: watch.id })}`)).text();
+  const svg = await changeMapOf(watch.id);
   if (changeMap.watchId !== watch.id) return;
   if (fresh && changeMapCanvas.settleTimer) {
     clearTimeout(changeMapCanvas.settleTimer);
@@ -1199,44 +1017,13 @@ async function showChangeMap(watch) {
   }
   changeMapCanvas.world.innerHTML = svg;
   if (!fresh) return;
-  changeMapCanvas.key = viewKey(watch.id, "", changeMapSequence);
+  changeMapCanvas.key = viewKey(watch.id, "", "change-map");
   changeMap.placed = false;
   placeChangeMap();
 }
 
 new ResizeObserver(placeChangeMap).observe(changeMapCanvas.viewport);
 
-stageTabs.addEventListener("click", (event) => {
-  const tab = event.target.closest(".graph-tab");
-  const full = shown.full;
-  const watch = activeWatch();
-  if (!tab || !full || !watch || tab.dataset.sequence === full.sequence) return;
-  shown.chosen.set(chosenKey(full.watchId, full.file), tab.dataset.sequence);
-  showFullGraph(watch);
-});
-
-function keyAction(event, canvas) {
-  const commandHeld = event.metaKey || event.ctrlKey;
-  const zoom = zoomActionsFor(canvas);
-  if (event.shiftKey && event.code === "Digit1") return zoom.fit;
-  if (event.code === "Digit0" && (event.shiftKey || commandHeld)) return zoom.actual;
-  if (event.key === "=" || event.key === "+") return zoom.in;
-  if (event.key === "-" || event.key === "_") return zoom.out;
-  return null;
-}
-
-document.addEventListener("keydown", (event) => {
-  if (!shown.full) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeFull();
-    return;
-  }
-  const action = keyAction(event, stageCanvas);
-  if (!action) return;
-  event.preventDefault();
-  action();
-});
 
 function treeOf(changed) {
   const root = { folders: new Map(), files: [] };
@@ -1764,7 +1551,7 @@ function closeFileView() {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !fileView.open || shown.full || !picker.hidden) return;
+  if (event.key !== "Escape" || !fileView.open || !picker.hidden) return;
   if (event.target.closest?.("input, textarea")) return;
   event.preventDefault();
   remember();
@@ -1778,7 +1565,6 @@ async function refresh() {
   shown.watches = watches;
   const ids = new Set(watches.map((watch) => watch.id));
   for (const key of shown.views.keys()) if (!ids.has(key.split("\n")[0])) shown.views.delete(key);
-  for (const key of shown.chosen.keys()) if (!ids.has(key.split("\n")[0])) shown.chosen.delete(key);
   for (const key of shown.folded) if (!ids.has(key.split("\n")[0])) shown.folded.delete(key);
   for (const id of shown.scrolls.keys()) if (!ids.has(id)) shown.scrolls.delete(id);
   if (!ids.has(shown.activeId)) shown.activeId = watches[0]?.id ?? null;
@@ -1788,7 +1574,6 @@ async function refresh() {
   renderStatus(active);
   showHistory(active).catch(() => {});
   showChangeMap(active).catch(() => {});
-  refreshFull(active);
   await drawFiles(active, ticket);
   if (ticket !== shown.ticket) return;
   renderTree(active);
@@ -1805,7 +1590,7 @@ branchList.addEventListener("click", async (event) => {
   await refresh();
 });
 
-applyShowing();
+scheduleMinimap();
 const savedSettings = await (await api("api/settings")).json();
 startPanes(savedSettings.pane_layout, {
   save: (layout) => api(`api/settings?${query({ key: "pane_layout", value: layout })}`, { method: "POST" }).catch(() => {}),

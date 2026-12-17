@@ -14,6 +14,14 @@ pub struct Sequences {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeSet {
+    pub compared: String,
+    pub files: Vec<ChangedFile>,
+    pub change_map: Components,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Components {
     #[serde(default)]
     pub boxes: Vec<Component>,

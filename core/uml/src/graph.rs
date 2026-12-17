@@ -2,8 +2,8 @@ use indexmap::{IndexMap, IndexSet};
 
 use crate::ports::{Call, Function, Language, PortError, Repo};
 use crate::sequences::{
-    ChangedFile, Component, Components, EdgeStyle, Event, Lifeline, Overview, OverviewBox,
-    OverviewEdge, OverviewRow, Sequence, Sequences, Status, Uses,
+    ChangeSet, ChangedFile, Component, Components, EdgeStyle, Event, Lifeline, Overview,
+    OverviewBox, OverviewEdge, OverviewRow, Sequence, Sequences, Status, Uses,
 };
 use diff::{FileChange, FileKind, MoveSyntax, moved_in};
 
@@ -373,7 +373,10 @@ impl Drawing {
     }
 }
 
-pub fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Sequences, PortError> {
+fn read<'a>(
+    repo: &dyn Repo,
+    languages: &'a mut [Box<dyn Language>],
+) -> Result<(Reading<'a>, Vec<ChangedFile>), PortError> {
     let changes: IndexMap<String, FileChange> = repo
         .changes()?
         .into_iter()
@@ -412,6 +415,23 @@ pub fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Seq
             ..file
         })
         .collect();
+    Ok((reading, files))
+}
+
+pub fn change_set(
+    repo: &dyn Repo,
+    languages: &mut [Box<dyn Language>],
+) -> Result<ChangeSet, PortError> {
+    let (reading, files) = read(repo, languages)?;
+    Ok(ChangeSet {
+        compared: repo.compared()?,
+        files,
+        change_map: reading.components(),
+    })
+}
+
+pub fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Sequences, PortError> {
+    let (reading, files) = read(repo, languages)?;
     let called: IndexSet<(String, u32)> = reading
         .calls
         .iter()

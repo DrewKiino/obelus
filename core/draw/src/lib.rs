@@ -13,7 +13,7 @@ use canvas::{Anchor, Canvas, TextAt, n};
 use style::{LEGEND_ORDER, NOTE_BACKGROUND, status_class, status_word};
 use text::{Weight, esc, esc_attr, rich, rich_width, sans_width};
 
-use uml::sequences::{Sequence, Sequences, Status};
+use uml::sequences::{Components, Sequence, Sequences, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fonts {
@@ -33,8 +33,8 @@ const LEGEND_RIGHT_MARGIN: f64 = 10.0;
 const PRIMARY_STEP_WORD: &str = "primary step";
 const SEQUENCE_ALT: &str = "Sequence diagram";
 const OVERVIEW_TITLE: &str = "Overview";
-const COMPONENTS_TITLE: &str = "Components";
-const COMPONENTS_ALT: &str = "Component diagram";
+const CHANGE_MAP_TITLE: &str = "Change map";
+const CHANGE_MAP_ALT: &str = "Change map";
 const NOTHING_DRAWN: &str = "This change has no sequence.";
 const PAGE_PAD: f64 = 16.0;
 const PART_GAP: f64 = 40.0;
@@ -216,18 +216,18 @@ pub fn svg(facts: &Sequences, fonts: Fonts) -> String {
     page(&titled_parts(facts), fonts)
 }
 
-pub fn components_svg(facts: &Sequences, fonts: Fonts) -> String {
+pub fn change_map_svg(change_map: &Components, fonts: Fonts) -> String {
     text::forget_used_faces();
-    let parts: Vec<(String, Drawn)> = components::layout(&facts.components)
+    let parts: Vec<(String, Drawn)> = components::layout(change_map)
         .map(|laid| {
             let drawn = compose(Body {
                 canvas: laid.canvas,
                 width: laid.width,
                 height: laid.height,
                 chips: Some(status_chips(&laid.statuses)),
-                alt: COMPONENTS_ALT,
+                alt: CHANGE_MAP_ALT,
             });
-            (COMPONENTS_TITLE.to_string(), drawn)
+            (CHANGE_MAP_TITLE.to_string(), drawn)
         })
         .into_iter()
         .collect();

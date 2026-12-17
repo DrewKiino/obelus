@@ -5,9 +5,8 @@ pub const SERVER_NAME: &str = "obelus";
 pub const START_WATCHING: &str = "start_watching";
 pub const STOP_WATCHING: &str = "stop_watching";
 pub const SET_DIFF: &str = "set_diff";
-pub const READ_GRAPH: &str = "read_graph";
+pub const READ_CHANGES: &str = "read_changes";
 pub const LIST_WATCHES: &str = "list_watches";
-pub const DRAW: &str = "draw";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ToolCall {
@@ -32,7 +31,7 @@ impl ToolReply {
 }
 
 pub fn instructions() -> &'static str {
-    "Obelus draws what changed in a git checkout, as sequence diagrams of the changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps its graph current as files change and shows it on a page the user opens from `obelus serve`. Read the graph as JSON to see which functions changed and what they call."
+    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them on a page the user opens from `obelus serve`. Read the changes as JSON to see which files changed and which folders call which."
 }
 
 fn comparison_schema() -> Value {
@@ -99,14 +98,11 @@ pub fn tools() -> Value {
             }
         },
         {
-            "name": READ_GRAPH,
-            "description": "Read a watch's graph as JSON: the changed files, one sequence per entry function with its lifelines, call events and the files it passes through, and an overview. Waits for the graph of the folder as it is now. With file, only the sequences that pass through that file.",
+            "name": READ_CHANGES,
+            "description": "Read a watch's changes as JSON: what is compared, the changed files with their added and removed line counts, and the change map: a box for each folder with changed functions and each folder they call, and an arrow for each folder that calls another. Waits for the changes of the folder as it is now.",
             "inputSchema": {
                 "type": "object",
-                "properties": {
-                    "id": {"type": "string", "description": "The id start_watching returned."},
-                    "file": {"type": "string", "description": "A changed file's path relative to the folder."}
-                },
+                "properties": {"id": {"type": "string", "description": "The id start_watching returned."}},
                 "required": ["id"]
             }
         }
