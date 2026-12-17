@@ -128,7 +128,7 @@ fn last_error(output: &str) -> String {
 }
 
 fn build(folder: &Path, target: &Target, toolchain: &Toolchain) -> Result<Vec<String>, PortError> {
-    let output = Command::new("swift")
+    let output = Command::new(&toolchain.swift)
         .args(["build", "-v", "-c", "debug", "--triple"])
         .arg(target.platform.triple(&target.deployment))
         .arg("--sdk")

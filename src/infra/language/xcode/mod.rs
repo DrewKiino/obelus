@@ -22,8 +22,24 @@ const INDEX_DATABASE_FOLDER: &str = "indexdb";
 
 pub struct Toolchain {
     compiler: String,
+    swift: String,
+    swiftc: String,
+    sourcekit_lsp: String,
     ios_sdk: Result<String, String>,
     macos_sdk: Result<String, String>,
+}
+
+fn xcode_tool(name: &str) -> Result<String, PortError> {
+    let output = Command::new("xcrun")
+        .args(["--find", name])
+        .output()
+        .map_err(|error| PortError(format!("xcrun could not start: {error}")))?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() && !path.is_empty() {
+        Ok(path)
+    } else {
+        Err(PortError(format!("Xcode has no {name}")))
+    }
 }
 
 fn sdk_path(sdk: &str) -> Result<String, String> {
@@ -41,12 +57,16 @@ fn sdk_path(sdk: &str) -> Result<String, String> {
 
 impl Toolchain {
     fn find() -> Result<Toolchain, PortError> {
-        let output = Command::new("swiftc")
+        let swiftc = xcode_tool("swiftc")?;
+        let output = Command::new(&swiftc)
             .arg("--version")
             .output()
             .map_err(|error| PortError(format!("swiftc could not start: {error}")))?;
         Ok(Toolchain {
             compiler: String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            swift: xcode_tool("swift")?,
+            swiftc,
+            sourcekit_lsp: xcode_tool("sourcekit-lsp")?,
             ios_sdk: sdk_path(Platform::Ios.sdk()),
             macos_sdk: sdk_path(Platform::Macos.sdk()),
         })
@@ -199,7 +219,7 @@ fn compile_arguments(
     symbols: &Path,
 ) -> Result<Vec<String>, PortError> {
     let mut arguments = vec![
-        "swiftc".to_string(),
+        toolchain.swiftc.clone(),
         "-module-name".to_string(),
         target.module.clone(),
         "-swift-version".to_string(),
@@ -408,7 +428,7 @@ fn refresh(
             ServerSpec {
                 language_id: |_| "swift",
                 command: vec![
-                    "sourcekit-lsp".into(),
+                    toolchain.sourcekit_lsp.clone(),
                     "--default-workspace-type".into(),
                     "compilationDatabase".into(),
                     "--compilation-db-search-path".into(),
