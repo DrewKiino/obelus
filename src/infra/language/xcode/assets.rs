@@ -6,6 +6,7 @@ use super::project::Platform;
 
 const COLOR_SET: &str = "colorset";
 const IMAGE_SET: &str = "imageset";
+const SYMBOL_SET: &str = "symbolset";
 const COLOR_SUFFIX: &str = "Color";
 const IMAGE_SUFFIX: &str = "Image";
 const NAMESPACE_KEY: &str = "provides-namespace";
@@ -106,7 +107,7 @@ fn collect(folder: &Path, assets: &mut Assets) {
                     assets.colors.entry(symbol).or_insert(stem);
                 }
             }
-            Some(found) if found == IMAGE_SET => {
+            Some(found) if found == IMAGE_SET || found == SYMBOL_SET => {
                 if let Some(symbol) = lower_camel(&stem, IMAGE_SUFFIX) {
                     assets.images.entry(symbol).or_insert(stem);
                 }

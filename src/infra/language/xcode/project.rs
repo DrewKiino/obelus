@@ -345,30 +345,38 @@ fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|found| found == extension)
 }
 
-fn swift_files_under(path: &Path) -> Vec<PathBuf> {
+fn is_swift_file(path: &Path) -> bool {
+    path.is_file() && has_extension(path, SWIFT_EXTENSION)
+}
+
+fn is_asset_catalog(path: &Path) -> bool {
+    path.is_dir() && has_extension(path, ASSET_CATALOG_EXTENSION)
+}
+
+fn members_under(path: &Path, wanted: fn(&Path) -> bool) -> Vec<PathBuf> {
+    if wanted(path) {
+        return vec![path.to_path_buf()];
+    }
     if path.is_file() {
-        return match has_extension(path, SWIFT_EXTENSION) {
-            true => vec![path.to_path_buf()],
-            false => Vec::new(),
-        };
+        return Vec::new();
     }
     let Ok(entries) = std::fs::read_dir(path) else {
         return Vec::new();
     };
-    let mut files: Vec<PathBuf> = entries
+    let mut members: Vec<PathBuf> = entries
         .flatten()
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-        .flat_map(|entry| swift_files_under(&entry.path()))
+        .flat_map(|entry| members_under(&entry.path(), wanted))
         .collect();
-    files.sort();
-    files
+    members.sort();
+    members
 }
 
-fn synchronized_sources(
+fn synchronized_members(
     objects: &Objects,
     locations: &Locations<'_>,
-    target_id: &str,
-    target: &Value,
+    (target_id, target): (&str, &Value),
+    wanted: fn(&Path) -> bool,
 ) -> Vec<PathBuf> {
     let own_groups: Vec<&str> = ids(target, "fileSystemSynchronizedGroups").collect();
     objects
@@ -383,14 +391,14 @@ fn synchronized_sources(
                 .map(|path| folder.join(path))
                 .collect();
             let files: Vec<PathBuf> = if own_groups.contains(&id.as_str()) {
-                swift_files_under(&folder)
+                members_under(&folder, wanted)
                     .into_iter()
                     .filter(|file| !exceptions.iter().any(|left_out| file.starts_with(left_out)))
                     .collect()
             } else {
                 exceptions
                     .iter()
-                    .flat_map(|added| swift_files_under(added))
+                    .flat_map(|added| members_under(added, wanted))
                     .collect()
             };
             Some(files)
@@ -424,12 +432,23 @@ fn read_target(
         .into_iter()
         .filter_map(|id| locations.of(id))
         .filter(|path| has_extension(path, SWIFT_EXTENSION))
-        .chain(synchronized_sources(objects, locations, target_id, target))
+        .chain(synchronized_members(
+            objects,
+            locations,
+            (target_id, target),
+            is_swift_file,
+        ))
         .collect();
-    let asset_catalogs = phase_files(objects, target, "PBXResourcesBuildPhase")
+    let asset_catalogs: IndexSet<PathBuf> = phase_files(objects, target, "PBXResourcesBuildPhase")
         .into_iter()
         .filter_map(|id| locations.of(id))
         .filter(|path| has_extension(path, ASSET_CATALOG_EXTENSION))
+        .chain(synchronized_members(
+            objects,
+            locations,
+            (target_id, target),
+            is_asset_catalog,
+        ))
         .collect();
     let linked_flags = phase_files(objects, target, "PBXFrameworksBuildPhase")
         .into_iter()
@@ -472,7 +491,7 @@ fn read_target(
         application: text(target, "productType") == Some(APPLICATION_TYPE),
         name,
         sources: sources.into_iter().collect(),
-        asset_catalogs,
+        asset_catalogs: asset_catalogs.into_iter().collect(),
         products,
         platform,
         framework_paths,
