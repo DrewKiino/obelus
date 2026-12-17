@@ -1,6 +1,7 @@
 const defaultLayout = "branches|history|files|*diffs,map";
 const mostPanes = 4;
-const singleWidth = "15%";
+const fillingPanels = new Set(["diffs", "map"]);
+const fixedWidth = "15%";
 const edgeShare = 0.3;
 const keptScrolls = [".branch-list", ".history-list", ".change-tree", ".files"];
 
@@ -41,7 +42,7 @@ function scrollsOf() {
 }
 
 function paneWidth(group) {
-  return group.tabs.length > 1 ? "1 1 0" : `0 0 ${singleWidth}`;
+  return group.tabs.some((tab) => fillingPanels.has(tab)) ? "1 1 0" : `0 0 ${fixedWidth}`;
 }
 
 function tabOf(group, tab) {
