@@ -390,7 +390,7 @@ impl GitRepo {
                     .ok()
                     .and_then(lines_of)
                     .map_or(0, |lines| lines.len());
-                FileChange::added_file(&path, lines)
+                FileChange::untracked_file(&path, lines)
             })
             .collect())
     }

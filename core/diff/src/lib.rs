@@ -23,6 +23,8 @@ pub struct FileChange {
     pub replacing: Vec<u32>,
     pub removed: Vec<u32>,
     pub removed_after: Vec<u32>,
+    #[serde(default)]
+    pub untracked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +45,13 @@ impl FileChange {
             kind: FileKind::Added,
             added: (1..=lines as u32).collect(),
             ..FileChange::default()
+        }
+    }
+
+    pub fn untracked_file(path: &str, lines: usize) -> FileChange {
+        FileChange {
+            untracked: true,
+            ..FileChange::added_file(path, lines)
         }
     }
 

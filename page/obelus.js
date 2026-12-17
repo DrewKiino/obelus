@@ -1007,7 +1007,6 @@ for (const button of mapBoxButtons) {
     changeMap.boxes = button.dataset.boxes;
     renderMapBoxes();
     api(`api/settings?${query({ key: "map_boxes", value: changeMap.boxes })}`, { method: "POST" }).catch(() => {});
-    changeMap.version = -1;
     showChangeMap(activeWatch()).catch(() => {});
   });
 }
@@ -1023,14 +1022,15 @@ async function showChangeMap(watch) {
   if (!watch) {
     changeMapCanvas.world.replaceChildren();
     changeMapCanvas.key = "";
-    Object.assign(changeMap, { watchId: null, version: -1, placed: false, focused: null });
+    Object.assign(changeMap, { watchId: null, version: -1, placed: false, focused: null, drawnBoxes: null });
     return;
   }
-  if (watch.id === changeMap.watchId && watch.mapped === changeMap.version) return;
-  const fresh = watch.id !== changeMap.watchId;
-  Object.assign(changeMap, { watchId: watch.id, version: watch.mapped });
+  if (watch.id === changeMap.watchId && watch.mapped === changeMap.version && changeMap.boxes === changeMap.drawnBoxes) return;
+  const fresh = watch.id !== changeMap.watchId || changeMap.boxes !== changeMap.drawnBoxes;
+  const boxes = changeMap.boxes;
+  Object.assign(changeMap, { watchId: watch.id, version: watch.mapped, drawnBoxes: boxes });
   const svg = await changeMapOf(watch.id);
-  if (changeMap.watchId !== watch.id) return;
+  if (changeMap.watchId !== watch.id || changeMap.drawnBoxes !== boxes) return;
   if (fresh && changeMapCanvas.settleTimer) {
     clearTimeout(changeMapCanvas.settleTimer);
     settleView(changeMapCanvas);
@@ -1038,7 +1038,7 @@ async function showChangeMap(watch) {
   changeMapCanvas.world.innerHTML = svg;
   focusMap(fresh ? null : changeMap.focused);
   if (!fresh) return;
-  changeMapCanvas.key = viewKey(watch.id, "", "change-map");
+  changeMapCanvas.key = viewKey(watch.id, "", `change-map ${boxes}`);
   changeMap.placed = false;
   placeChangeMap();
 }
@@ -1064,7 +1064,7 @@ function focusMap(folder) {
 document.addEventListener("click", (event) => {
   const panned = changeMapCanvas.justPanned;
   changeMapCanvas.justPanned = false;
-  if (panned) return;
+  if (panned || event.target.closest(".change-tree .tree-row.is-file")) return;
   const folder = event.target.closest(".change-map .bx")?.dataset.folder ?? null;
   focusMap(folder === changeMap.focused ? null : folder);
 });
@@ -1122,8 +1122,12 @@ function countsOf(added, removed) {
   return counts;
 }
 
+function onlyUntracked(folder) {
+  return folder.files.every(({ file }) => file.untracked) && [...folder.folders.values()].every(onlyUntracked);
+}
+
 function folderRow(depth, name, key, folder) {
-  const row = treeRow(depth, "is-folder");
+  const row = treeRow(depth, onlyUntracked(folder) ? "is-folder is-untracked" : "is-folder");
   row.dataset.folder = key;
   const fold = document.createElement("span");
   fold.className = "tree-fold";
@@ -1141,9 +1145,10 @@ function folderRow(depth, name, key, folder) {
 
 function fileRow(depth, name, file) {
   const quiet = !sectionShowing(file.path);
-  const row = treeRow(depth, `is-file${quiet ? " is-quiet" : ""}${file.status === "removed" ? " is-removed" : ""}`);
+  const row = treeRow(depth, `is-file${quiet ? " is-quiet" : ""}${file.status === "removed" ? " is-removed" : ""}${file.untracked ? " is-untracked" : ""}`);
   row.dataset.path = file.path;
   row.title = file.path;
+  if (shown.selectedFile === selectionKey(file.path)) row.classList.add("is-selected");
   const foldColumn = document.createElement("span");
   foldColumn.className = "tree-fold";
   const label = document.createElement("span");
@@ -1245,6 +1250,23 @@ function foldWithin(key, fold) {
   }
 }
 
+function selectionKey(path) {
+  return `${shown.activeId}\n${path}`;
+}
+
+function folderOfPath(path) {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : path;
+}
+
+function selectFile(row) {
+  const key = selectionKey(row.dataset.path);
+  const unselecting = shown.selectedFile === key;
+  shown.selectedFile = unselecting ? null : key;
+  for (const selected of changeTree.querySelectorAll(".tree-row.is-selected")) selected.classList.remove("is-selected");
+  if (!unselecting) row.classList.add("is-selected");
+  focusMap(unselecting ? null : folderOfPath(row.dataset.path));
+}
+
 changeTree.addEventListener("click", (event) => {
   const folder = event.target.closest(".tree-row.is-folder");
   if (folder) {
@@ -1259,6 +1281,8 @@ changeTree.addEventListener("click", (event) => {
   }
   const file = event.target.closest(".tree-row.is-file:not(.is-quiet)");
   if (!file) return;
+  selectFile(file);
+  if (!file.classList.contains("is-selected")) return;
   const section = sectionShowing(file.dataset.path);
   if (!section) return;
   remember();

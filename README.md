@@ -50,7 +50,7 @@ Open the page to see the watch. The page has five views, from left to right:
 
 - **Branches**: every watch. Click one to show it.
 - **History**: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
-- **Files**: the changed files as a tree.
+- **Files**: the changed files as a tree. Files git does not track yet, and folders that hold only those files, are a little lighter. Click a file to select it and focus its folder's box on the Map. Click it again to clear both.
 - **Diffs**: each changed file with its diff. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
 - **Map**: the change map. Each folder is a frame inside its parent folder's frame. The buttons at the top show all the boxes, or only the boxes with changes. Click a box to show only it, the boxes it connects to and the lines between them. Click the box again, or click anywhere else, to show everything.
 

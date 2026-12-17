@@ -135,6 +135,8 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .tree-row.is-folder, .tree-row.is-file:not(.is-quiet) { cursor: pointer; }
 .tree-row.is-folder:hover, .tree-row.is-file:not(.is-quiet):hover { background: rgba(0, 0, 0, 0.05); }
 .tree-row.is-quiet { color: var(--subtle); opacity: 0.6; }
+.tree-row.is-untracked { opacity: 0.72; }
+.tree-row.is-file.is-selected, .tree-row.is-file.is-selected:hover { background: rgba(0, 0, 0, 0.1); }
 .tree-fold { flex: none; width: 10px; color: var(--subtle); text-align: center; }
 .tree-name.new { color: var(--new); }
 .tree-name.changed { color: var(--changed); }

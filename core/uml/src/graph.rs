@@ -439,6 +439,7 @@ pub fn listed(repo: &dyn Repo) -> Result<Listed, PortError> {
             removed: change.removed.len(),
             language: None,
             not_read: None,
+            untracked: change.untracked,
         })
         .collect();
     Ok(Listed { changes, files })
