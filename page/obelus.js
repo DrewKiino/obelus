@@ -656,7 +656,6 @@ const minimapScale = minimapLineHeight / diffLineHeight;
 const minimapCharWidth = 0.75;
 const minimapInset = 4;
 const minimapTabWidth = 4;
-const minimapLabelHeight = 12;
 let minimapFrame = 0;
 let minimapOffset = 0;
 let minimapDrag = null;
@@ -676,7 +675,7 @@ function minimapColors() {
   const style = getComputedStyle(document.documentElement);
   const color = (name) => style.getPropertyValue(name).trim();
   return {
-    page: color("--raised"), label: color("--chrome"), edge: color("--border"), ink: color("--text"), subtle: color("--subtle"),
+    page: color("--raised"), edge: color("--border"), ink: color("--text"), subtle: color("--subtle"),
     hunk: color("--hunk-row"), addedRow: color("--added-row"), removedRow: color("--removed-row"), addedMark: color("--added-mark"), removedMark: color("--removed-mark")
   };
 }
@@ -727,22 +726,6 @@ function drawMinimapRow(context, row, y, width, colors) {
   }
 }
 
-function drawMinimapLabel(context, path, y, width, colors) {
-  context.fillStyle = colors.label;
-  context.fillRect(0, y, width, minimapLabelHeight);
-  context.fillStyle = colors.edge;
-  context.fillRect(0, y, width, 1);
-  context.fillStyle = colors.ink;
-  context.font = "600 9px -apple-system, BlinkMacSystemFont, system-ui, sans-serif";
-  context.textBaseline = "middle";
-  context.save();
-  context.beginPath();
-  context.rect(0, y, width - minimapInset, minimapLabelHeight);
-  context.clip();
-  context.fillText(path.slice(path.lastIndexOf("/") + 1), minimapInset, y + minimapLabelHeight / 2 + 0.5);
-  context.restore();
-}
-
 function drawMinimap() {
   if (showingKind !== "diffs" || minimap.offsetParent === null) return;
   const width = minimap.clientWidth;
@@ -758,12 +741,12 @@ function drawMinimap() {
   context.fillRect(0, 0, width, geometry.strip);
   const from = geometry.offset / minimapScale;
   const to = (geometry.offset + geometry.strip) / minimapScale;
-  const labels = [];
+  const dividers = [];
   for (const element of shownSections()) {
     const top = element.offsetTop;
     const bottom = top + element.offsetHeight;
     if (bottom < from || top > to) continue;
-    labels.push({ path: element.dataset.path, top: top * minimapScale - geometry.offset, bottom: bottom * minimapScale - geometry.offset });
+    dividers.push(top * minimapScale - geometry.offset);
     const section = shown.sections.get(element.dataset.path);
     const diff = section?.diff;
     if (!diff || !diffHasTable(section)) continue;
@@ -785,11 +768,8 @@ function drawMinimap() {
       }
     }
   }
-  labels.forEach((label, index) => {
-    const next = labels[index + 1];
-    const pinned = label.top < 0 ? Math.min(0, (next ? next.top : label.bottom) - minimapLabelHeight) : label.top;
-    drawMinimapLabel(context, label.path, pinned, width, colors);
-  });
+  context.fillStyle = colors.edge;
+  for (const y of dividers) context.fillRect(0, y, width, 1);
   minimapView.style.top = `${list.scrollTop * minimapScale - geometry.offset}px`;
   minimapView.style.height = `${geometry.slider}px`;
 }
