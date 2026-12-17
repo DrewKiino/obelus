@@ -1,11 +1,18 @@
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
-use uml::{Language, WatchRecord};
+use uml::{Language, Repo, WatchRecord};
 
 use super::build::Built;
 
-pub type SharedLanguages = Arc<Mutex<Vec<Box<dyn Language>>>>;
+#[derive(Default)]
+pub struct Reading {
+    pub folder: Option<PathBuf>,
+    pub languages: Vec<Box<dyn Language>>,
+}
+
+pub type SharedLanguages = Arc<Mutex<Reading>>;
 
 #[derive(Default)]
 pub struct State {
@@ -14,6 +21,7 @@ pub struct State {
     pub requested: u64,
     pub built: u64,
     pub outcome: Option<Result<Arc<Built>, String>>,
+    pub snapshot: Option<Arc<dyn Repo>>,
     pub ended: Option<String>,
 }
 

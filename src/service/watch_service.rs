@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, Weak};
 use draw::Fonts;
 use indexmap::IndexMap;
 use uml::{
-    Changes, Comparison, Highlighter, Histories, Language, Languages, Liveness, Logged, PortError,
-    Repo, Repos, Store, WatchRecord,
+    Changes, Comparison, Highlighter, Histories, Languages, Liveness, Logged, PortError, Repo,
+    Repos, Store, WatchRecord,
 };
 
 use crate::api::dto::history::{HistoryCommit, HistoryPage};
@@ -14,7 +14,7 @@ use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
 use crate::domain::graph::{LaidOutCommit, laid_out_rows, reachable_from};
-use crate::domain::watch::{Shared, SharedLanguages, Signal, Watch};
+use crate::domain::watch::{Reading, Shared, SharedLanguages, Signal, Watch};
 
 pub struct Ports {
     pub store: Box<dyn Store>,
@@ -44,8 +44,22 @@ pub struct Watching {
     inner: Arc<Inner>,
 }
 
-fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Arc<Built>, String> {
-    let change_set = uml::change_set(repo, languages).map_err(|error| error.0)?;
+fn build(
+    repo: &dyn Repo,
+    reading: &mut Reading,
+    inner: &Weak<Inner>,
+) -> Result<Arc<Built>, String> {
+    let folder = repo.reading_folder().map_err(|error| error.0)?;
+    if reading.folder.as_ref() != Some(&folder) {
+        let inner = inner
+            .upgrade()
+            .ok_or_else(|| "the watch stopped".to_string())?;
+        *reading = Reading {
+            languages: inner.ports.languages.for_folder(&folder),
+            folder: Some(folder),
+        };
+    }
+    let change_set = uml::change_set(repo, &mut reading.languages).map_err(|error| error.0)?;
     Built::of(change_set).map(Arc::new)
 }
 
@@ -132,7 +146,10 @@ fn work(
             break "the watch stopped".to_string();
         }
         let target = locked(&shared.state).requested;
-        let Some(repo) = inner.upgrade().map(|inner| opened(&inner, &record)) else {
+        let Some(repo) = inner
+            .upgrade()
+            .map(|inner| Arc::<dyn Repo>::from(opened(&inner, &record)))
+        else {
             break "the watch stopped".to_string();
         };
         let branch = match repo.liveness() {
@@ -150,10 +167,11 @@ fn work(
             state.compared = repo.compared().ok();
         }
         observe(&inner);
-        let outcome = build(repo.as_ref(), &mut locked(&languages));
+        let outcome = build(repo.as_ref(), &mut locked(&languages), &inner);
         {
             let mut state = locked(&shared.state);
             state.outcome = Some(outcome);
+            state.snapshot = Some(repo);
             state.built = target;
         }
         shared.settled.notify_all();
@@ -206,7 +224,7 @@ impl Watching {
             match repo.liveness() {
                 Liveness::Gone { .. } => self.inner.ports.store.remove(&record.id)?,
                 Liveness::Live { .. } => {
-                    if let Err(error) = self.begin(record.clone(), repo.as_ref()) {
+                    if let Err(error) = self.begin(record.clone()) {
                         eprintln!("obelus: watch {} could not restart: {error}", record.id);
                     }
                 }
@@ -216,9 +234,8 @@ impl Watching {
         Ok(())
     }
 
-    fn begin(&self, record: WatchRecord, repo: &dyn Repo) -> Result<(), PortError> {
+    fn begin(&self, record: WatchRecord) -> Result<(), PortError> {
         let folder = PathBuf::from(&record.folder);
-        let reading_folder = repo.reading_folder()?;
         let shared = Arc::new(Shared::default());
         locked(&shared.state).requested = 1;
         let (signal, signals) = channel();
@@ -231,9 +248,7 @@ impl Watching {
             })
         };
         let watcher = self.inner.ports.changes.watch(&folder, on_change)?;
-        let languages: SharedLanguages = Arc::new(Mutex::new(
-            self.inner.ports.languages.for_folder(&reading_folder),
-        ));
+        let languages: SharedLanguages = Arc::new(Mutex::new(Reading::default()));
         let _ = signal.send(Signal::Changed);
         {
             let inner = Arc::downgrade(&self.inner);
@@ -271,7 +286,7 @@ impl Watching {
             .store
             .add(&folder.to_string_lossy(), comparison)?;
         if !locked(&self.inner.watches).contains_key(&record.id) {
-            if let Err(error) = self.begin(record.clone(), repo.as_ref()) {
+            if let Err(error) = self.begin(record.clone()) {
                 let _ = self.inner.ports.store.remove(&record.id);
                 return Err(error);
             }
@@ -295,7 +310,7 @@ impl Watching {
         self.inner.ports.store.set_diff(id, comparison)?;
         let replaced = locked(&self.inner.watches).shift_remove(id);
         drop(replaced);
-        if let Err(error) = self.begin(record.clone(), repo.as_ref()) {
+        if let Err(error) = self.begin(record.clone()) {
             self.inner.forget(id);
             return Err(error);
         }
@@ -311,13 +326,31 @@ impl Watching {
         Ok(())
     }
 
-    fn settled(&self, id: &str) -> Result<Arc<Built>, PortError> {
-        let (record, shared) = locked(&self.inner.watches)
+    fn shared_of(&self, id: &str) -> Result<Arc<Shared>, PortError> {
+        locked(&self.inner.watches)
             .get(id)
-            .map(|watch| (watch.record.clone(), watch.shared.clone()))
-            .ok_or_else(|| PortError(format!("no watch has id {id}")))?;
-        let repo = opened(&self.inner, &record);
-        if let Liveness::Gone { reason } = repo.liveness() {
+            .map(|watch| watch.shared.clone())
+            .ok_or_else(|| PortError(format!("no watch has id {id}")))
+    }
+
+    fn snapshot(&self, id: &str) -> Result<Arc<dyn Repo>, PortError> {
+        let shared = self.shared_of(id)?;
+        let mut state = locked(&shared.state);
+        loop {
+            if let Some(reason) = &state.ended {
+                return Err(PortError(format!("watch {id} stopped: {reason}")));
+            }
+            if let Some(snapshot) = &state.snapshot {
+                return Ok(snapshot.clone());
+            }
+            state = waited(&shared.settled, state);
+        }
+    }
+
+    fn settled(&self, id: &str) -> Result<Arc<Built>, PortError> {
+        let shared = self.shared_of(id)?;
+        let snapshot = locked(&shared.state).snapshot.clone();
+        if let Some(Liveness::Gone { reason }) = snapshot.map(|snapshot| snapshot.liveness()) {
             self.inner.forget(id);
             return Err(PortError(format!("watch {id} stopped: {reason}")));
         }
@@ -339,10 +372,7 @@ impl Watching {
     }
 
     fn latest(&self, id: &str) -> Result<Arc<Built>, PortError> {
-        let shared = locked(&self.inner.watches)
-            .get(id)
-            .map(|watch| watch.shared.clone())
-            .ok_or_else(|| PortError(format!("no watch has id {id}")))?;
+        let shared = self.shared_of(id)?;
         let latest = locked(&shared.state).outcome.clone();
         match latest {
             Some(Ok(built)) => Ok(built),
@@ -356,8 +386,7 @@ impl Watching {
     }
 
     pub fn diff(&self, id: &str, file: &str) -> Result<String, PortError> {
-        let (record, _) = self.record_of(id)?;
-        let repo = opened(&self.inner, &record);
+        let repo = self.snapshot(id)?;
         let mut diff = repo.file_diff(file, diff::review::REVIEW_CONTEXT_LINES)?;
         let tokens_of = |lines: Option<Vec<String>>| {
             lines
@@ -387,8 +416,9 @@ impl Watching {
         column: u32,
     ) -> Result<String, PortError> {
         let (_, languages) = self.record_of(id)?;
-        let mut languages = locked(&languages);
-        let language = languages
+        let mut reading = locked(&languages);
+        let language = reading
+            .languages
             .iter_mut()
             .find(|language| language.owns(file))
             .ok_or_else(|| PortError(format!("no language server reads {file}")))?;
@@ -397,8 +427,7 @@ impl Watching {
     }
 
     pub fn file(&self, id: &str, file: &str) -> Result<String, PortError> {
-        let (record, _) = self.record_of(id)?;
-        let repo = opened(&self.inner, &record);
+        let repo = self.snapshot(id)?;
         let folder = repo.reading_folder()?;
         let inside = folder
             .join(file)
@@ -452,8 +481,7 @@ impl Watching {
     }
 
     pub fn marks(&self, id: &str) -> Result<String, PortError> {
-        let (record, _) = self.record_of(id)?;
-        let marks = opened(&self.inner, &record).marks()?;
+        let marks = self.snapshot(id)?.marks()?;
         serde_json::to_string(&marks).map_err(|error| PortError(error.to_string()))
     }
 
