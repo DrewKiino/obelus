@@ -96,6 +96,7 @@ pub trait Repo: Send + Sync {
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
     fn file_diff(&self, path: &str, context: u32) -> Result<FileDiff, PortError>;
     fn marks(&self) -> Result<Marks, PortError>;
+    fn fixed_commits(&self) -> Option<String>;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]

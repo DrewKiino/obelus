@@ -671,6 +671,18 @@ impl Repo for GitRepo {
         }
     }
 
+    fn fixed_commits(&self) -> Option<String> {
+        if self.reads_working_tree {
+            return None;
+        }
+        let resolved = self.resolved().ok()?;
+        let tip = resolved.tip.as_deref()?;
+        Some(match &resolved.older {
+            None => format!("{}..{tip}", resolved.from),
+            Some(older) => format!("{}..{} {}..{tip}", older.from, older.tip, resolved.from),
+        })
+    }
+
     fn marks(&self) -> Result<Marks, PortError> {
         let resolved = self.resolved()?;
         let older = match &resolved.older {

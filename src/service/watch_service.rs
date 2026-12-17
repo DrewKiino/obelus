@@ -137,6 +137,7 @@ fn work(
     signals: Receiver<Signal>,
     languages: SharedLanguages,
 ) {
+    let mut built_commits: Option<String> = None;
     let ended = loop {
         let Ok(first) = signals.recv() else {
             break "the watch stopped".to_string();
@@ -161,6 +162,17 @@ fn work(
             }
             Liveness::Live { branch } => branch,
         };
+        let fixed_commits = repo.fixed_commits();
+        if fixed_commits.is_some() && fixed_commits == built_commits {
+            {
+                let mut state = locked(&shared.state);
+                state.branch = branch;
+                state.answered = target;
+            }
+            shared.settled.notify_all();
+            observe(&inner);
+            continue;
+        }
         {
             let mut state = locked(&shared.state);
             state.branch = branch;
@@ -183,10 +195,12 @@ fn work(
         observe(&inner);
         let outcome = listing
             .and_then(|listed| build(repo.as_ref(), &mut locked(&languages), &inner, listed));
+        built_commits = fixed_commits.filter(|_| outcome.is_ok());
         {
             let mut state = locked(&shared.state);
             state.outcome = Some(outcome);
             state.built = target;
+            state.answered = target;
         }
         shared.settled.notify_all();
         observe(&inner);
@@ -377,7 +391,7 @@ impl Watching {
             if let Some(reason) = &state.ended {
                 return Err(PortError(format!("watch {id} stopped: {reason}")));
             }
-            if state.built >= target {
+            if state.answered >= target {
                 return match &state.outcome {
                     Some(Ok(built)) => Ok(built.clone()),
                     Some(Err(error)) => Err(PortError(error.clone())),
@@ -529,7 +543,7 @@ impl Watching {
                     range: comparison_shown(&watch.record.comparison, state.compared.as_deref()),
                     comparison: watch.record.comparison.clone(),
                     branch: state.branch.clone(),
-                    building: state.built < state.requested,
+                    building: state.answered < state.requested,
                     error: listing_error
                         .or_else(|| latest.as_ref().and_then(|outcome| outcome.clone().err())),
                     version: state.listed,

@@ -23,6 +23,7 @@ pub struct State {
     pub requested: u64,
     pub listed: u64,
     pub built: u64,
+    pub answered: u64,
     pub files: Option<Result<Arc<Vec<ChangedFile>>, String>>,
     pub outcome: Option<Result<Arc<Built>, String>>,
     pub snapshot: Option<Arc<dyn Repo>>,
