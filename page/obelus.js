@@ -31,7 +31,7 @@ const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", diffView: "inline", folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", diffView: "inline", picked: { id: null, paths: new Set(), anchor: null, box: null }, folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -748,6 +748,9 @@ async function drawFiles(watch, ticket) {
     list.append(section.element);
     if (section.near || find.query) loadDiff(section, watch);
   }
+  const picks = picked();
+  for (const path of picks.paths) if (!wanted.has(path)) picks.paths.delete(path);
+  for (const [path, section] of shown.sections) section.element.classList.toggle("is-filtered-out", isFilteredOut(path));
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
   renderSteps();
@@ -1032,7 +1035,7 @@ function foundLinesOf(path) {
 }
 
 function sectionsInOrder() {
-  return [...list.querySelectorAll(".file-section")].map((element) => shown.sections.get(element.dataset.path)).filter(Boolean);
+  return [...list.querySelectorAll(".file-section:not(.is-filtered-out)")].map((element) => shown.sections.get(element.dataset.path)).filter(Boolean);
 }
 
 function runFind() {
@@ -1173,7 +1176,7 @@ list.addEventListener("click", (event) => {
 });
 
 const changeMapCanvas = createCanvas(document.querySelector(".change-map"));
-const changeMap = { watchId: null, version: -1, placed: false, focused: null, boxes: "all" };
+const changeMap = { watchId: null, version: -1, placed: false, boxes: "all" };
 const mapBoxButtons = [...document.querySelectorAll(".map-boxes")];
 
 function renderMapBoxes() {
@@ -1201,7 +1204,7 @@ async function showChangeMap(watch) {
   if (!watch) {
     changeMapCanvas.world.replaceChildren();
     changeMapCanvas.key = "";
-    Object.assign(changeMap, { watchId: null, version: -1, placed: false, focused: null, drawnBoxes: null });
+    Object.assign(changeMap, { watchId: null, version: -1, placed: false, drawnBoxes: null });
     return;
   }
   if (watch.id === changeMap.watchId && watch.mapped === changeMap.version && changeMap.boxes === changeMap.drawnBoxes) return;
@@ -1215,7 +1218,7 @@ async function showChangeMap(watch) {
     settleView(changeMapCanvas);
   }
   changeMapCanvas.world.innerHTML = svg;
-  focusMap(fresh ? null : changeMap.focused);
+  focusMap(focusedFolders());
   if (!fresh) return;
   changeMapCanvas.key = viewKey(watch.id, "", `change-map ${boxes}`);
   changeMap.placed = false;
@@ -1224,28 +1227,66 @@ async function showChangeMap(watch) {
 
 new ResizeObserver(placeChangeMap).observe(changeMapCanvas.viewport);
 
-function focusMap(folder) {
+function focusMap(folders) {
   const drawing = changeMapCanvas.world.querySelector("svg");
-  const boxes = drawing ? [...drawing.querySelectorAll(".bx")] : [];
-  const focused = boxes.some((box) => box.dataset.folder === folder) ? folder : null;
-  changeMap.focused = focused;
   if (!drawing) return;
-  const neighbours = new Set([focused]);
+  const boxes = [...drawing.querySelectorAll(".bx")];
+  const focused = new Set(boxes.map((box) => box.dataset.folder).filter((folder) => folders?.has(folder)));
+  const neighbours = new Set(focused);
   for (const edge of drawing.querySelectorAll(".sm")) {
-    const touches = focused !== null && (edge.dataset.from === focused || edge.dataset.to === focused);
+    const touches = focused.has(edge.dataset.from) || focused.has(edge.dataset.to);
     edge.classList.toggle("is-lit", touches);
     if (touches) neighbours.add(edge.dataset.from).add(edge.dataset.to);
   }
-  for (const box of boxes) box.classList.toggle("is-lit", focused !== null && neighbours.has(box.dataset.folder));
-  drawing.classList.toggle("is-focused", focused !== null);
+  for (const box of boxes) box.classList.toggle("is-lit", neighbours.has(box.dataset.folder));
+  drawing.classList.toggle("is-focused", focused.size > 0);
 }
 
-document.addEventListener("click", (event) => {
+function picked() {
+  if (shown.picked.id !== shown.activeId) shown.picked = { id: shown.activeId, paths: new Set(), anchor: null, box: null };
+  return shown.picked;
+}
+
+function focusedFolders() {
+  const picks = picked();
+  if (picks.box) return new Set([picks.box]);
+  return picks.paths.size ? new Set([...picks.paths].map(folderOfPath)) : null;
+}
+
+function isFilteredOut(path) {
+  const { paths } = picked();
+  return paths.size > 0 && !paths.has(path);
+}
+
+function applyPicks() {
+  const { paths } = picked();
+  for (const row of changeTree.querySelectorAll(".tree-row.is-file")) row.classList.toggle("is-selected", paths.has(row.dataset.path));
+  for (const [path, section] of shown.sections) section.element.classList.toggle("is-filtered-out", isFilteredOut(path));
+  focusMap(focusedFolders());
+  renderSteps();
+  scheduleMinimap();
+  if (find.query) scheduleFind();
+}
+
+function clearFilePicks() {
+  Object.assign(picked(), { paths: new Set(), anchor: null, box: null });
+}
+
+function pickBox(folder) {
+  const picks = picked();
+  const changed = activeWatch()?.changed ?? [];
+  Object.assign(picks, { box: folder, anchor: null, paths: new Set(changed.filter((file) => folderOfPath(file.path) === folder).map((file) => file.path)) });
+}
+
+document.querySelector(".change-map").addEventListener("click", (event) => {
   const panned = changeMapCanvas.justPanned;
   changeMapCanvas.justPanned = false;
-  if (panned || event.target.closest(".change-tree .tree-row.is-file")) return;
-  const folder = event.target.closest(".change-map .bx")?.dataset.folder ?? null;
-  focusMap(folder === changeMap.focused ? null : folder);
+  if (panned || event.target.closest(".map-bar")) return;
+  const folder = event.target.closest(".bx")?.dataset.folder ?? null;
+  if (folder === null || folder === picked().box) clearFilePicks();
+  else pickBox(folder);
+  applyPicks();
+  list.scrollTop = 0;
 });
 
 
@@ -1323,11 +1364,10 @@ function folderRow(depth, name, key, folder) {
 }
 
 function fileRow(depth, name, file) {
-  const quiet = !sectionShowing(file.path);
-  const row = treeRow(depth, `is-file${quiet ? " is-quiet" : ""}${file.status === "removed" ? " is-removed" : ""}${file.untracked ? " is-untracked" : ""}`);
+  const row = treeRow(depth, `is-file${file.status === "removed" ? " is-removed" : ""}${file.untracked ? " is-untracked" : ""}`);
   row.dataset.path = file.path;
   row.title = file.path;
-  if (shown.selectedFile === selectionKey(file.path)) row.classList.add("is-selected");
+  if (picked().paths.has(file.path)) row.classList.add("is-selected");
   const foldColumn = document.createElement("span");
   foldColumn.className = "tree-fold";
   const label = document.createElement("span");
@@ -1429,21 +1469,29 @@ function foldWithin(key, fold) {
   }
 }
 
-function selectionKey(path) {
-  return `${shown.activeId}\n${path}`;
-}
-
 function folderOfPath(path) {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : path;
 }
 
-function selectFile(row) {
-  const key = selectionKey(row.dataset.path);
-  const unselecting = shown.selectedFile === key;
-  shown.selectedFile = unselecting ? null : key;
-  for (const selected of changeTree.querySelectorAll(".tree-row.is-selected")) selected.classList.remove("is-selected");
-  if (!unselecting) row.classList.add("is-selected");
-  focusMap(unselecting ? null : folderOfPath(row.dataset.path));
+function pickFile(path, event) {
+  const picks = picked();
+  picks.box = null;
+  if (event.shiftKey && picks.anchor) {
+    const order = [...changeTree.querySelectorAll(".tree-row.is-file")].map((row) => row.dataset.path);
+    const from = order.indexOf(picks.anchor);
+    const to = order.indexOf(path);
+    if (from >= 0 && to >= 0) {
+      picks.paths = new Set(order.slice(Math.min(from, to), Math.max(from, to) + 1));
+      return;
+    }
+  }
+  picks.anchor = path;
+  if (event.metaKey || event.ctrlKey) {
+    if (picks.paths.has(path)) picks.paths.delete(path);
+    else picks.paths.add(path);
+    return;
+  }
+  picks.paths = picks.paths.size === 1 && picks.paths.has(path) ? new Set() : new Set([path]);
 }
 
 changeTree.addEventListener("click", (event) => {
@@ -1458,9 +1506,10 @@ changeTree.addEventListener("click", (event) => {
     renderTree(activeWatch());
     return;
   }
-  const file = event.target.closest(".tree-row.is-file:not(.is-quiet)");
+  const file = event.target.closest(".tree-row.is-file");
   if (!file) return;
-  selectFile(file);
+  pickFile(file.dataset.path, event);
+  applyPicks();
   if (!file.classList.contains("is-selected")) return;
   const section = sectionShowing(file.dataset.path);
   if (!section) return;
