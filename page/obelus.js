@@ -539,10 +539,45 @@ function dropSections() {
 }
 
 const fileSorts = {
-  none: { next: "net", name: "", title: "Sort by name", score: null },
-  net: { next: "total", name: "Net", title: "Sorted by most net changed: added minus removed", score: (tally) => tally.added - tally.removed },
-  total: { next: "none", name: "Total", title: "Sorted by most total changed: added plus removed", score: (tally) => tally.added + tally.removed },
+  none: {
+    label: "Name",
+    title: "Sorted by name",
+    icon: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M20 8h-5"/><path d="M15 10V6.5a2.5 2.5 0 0 1 5 0V10"/><path d="M15 14h5l-5 6h5"/>',
+    score: null,
+  },
+  net: {
+    label: "Net change: added minus removed",
+    title: "Sorted by most net change: added minus removed",
+    icon: '<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>',
+    score: (tally) => tally.added - tally.removed,
+  },
+  total: {
+    label: "Total change: added plus removed",
+    title: "Sorted by most total change: added plus removed",
+    icon: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/>',
+    score: (tally) => tally.added + tally.removed,
+  },
 };
+const treeSortMenu = document.querySelector(".tree-sort-menu");
+
+function sortIcon(sort) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${sort.icon}</svg>`;
+}
+
+for (const [key, sort] of Object.entries(fileSorts)) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.setAttribute("role", "menuitemradio");
+  item.dataset.sort = key;
+  item.innerHTML = `${sortIcon(sort)}<span></span>`;
+  item.querySelector("span").textContent = sort.label;
+  treeSortMenu.append(item);
+}
+
+function showSortMenu(open) {
+  treeSortMenu.hidden = !open;
+  treeSort.setAttribute("aria-expanded", String(open));
+}
 
 function sortedByChoice(entries, tallyOf, nameOf) {
   const score = fileSorts[shown.sort].score;
@@ -562,15 +597,24 @@ function renderSort() {
   const sort = fileSorts[shown.sort];
   treeSort.title = sort.title;
   treeSort.setAttribute("aria-label", sort.title);
-  treeSort.setAttribute("aria-pressed", String(sort.score !== null));
-  treeSort.querySelector(".tree-sort-name").textContent = sort.name;
+  for (const item of treeSortMenu.children) item.setAttribute("aria-checked", String(item.dataset.sort === shown.sort));
 }
 
-treeSort.addEventListener("click", async () => {
-  shown.sort = fileSorts[shown.sort].next;
+treeSort.addEventListener("click", () => showSortMenu(treeSortMenu.hidden));
+
+treeSortMenu.addEventListener("click", async (event) => {
+  const item = event.target.closest("[data-sort]");
+  if (!item) return;
+  showSortMenu(false);
+  if (item.dataset.sort === shown.sort) return;
+  shown.sort = item.dataset.sort;
   renderSort();
   await refresh();
   await api(`api/settings?${query({ key: "file_sort", value: shown.sort })}`, { method: "POST" });
+});
+
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".tree-sort-picker")) showSortMenu(false);
 });
 
 function orderedFiles(folder, files) {
