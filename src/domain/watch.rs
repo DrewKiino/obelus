@@ -1,7 +1,7 @@
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
-use diff_core::{Language, WatchRecord};
+use uml::{Language, WatchRecord};
 
 use super::build::Built;
 

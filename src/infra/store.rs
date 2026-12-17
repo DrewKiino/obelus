@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::common::lock::locked;
-use diff_core::{PortError, Store, WatchRecord};
 use rusqlite::{Connection, params};
+use uml::{PortError, Store, WatchRecord};
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS watches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -158,7 +158,7 @@ fn handle(page: &Page, stream: TcpStream) {
             stream,
             "200 OK",
             "text/css; charset=utf-8",
-            diff_core::font_faces_css().as_bytes(),
+            draw::font_faces_css().as_bytes(),
         ),
         ("GET", "/api/watches") => match serde_json::to_vec(&page.watching.shown()) {
             Ok(body) => respond(stream, "200 OK", "application/json", &body),

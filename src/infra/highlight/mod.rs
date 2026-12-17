@@ -1,7 +1,7 @@
-use diff_core::Highlighter;
-use diff_core::review::{LineTokens, Token};
+use diff::review::{LineTokens, Token};
 use tree_sitter::Language;
 use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter as Parser};
+use uml::Highlighter;
 
 const KOTLIN_HIGHLIGHTS: &str = include_str!("kotlin.scm");
 

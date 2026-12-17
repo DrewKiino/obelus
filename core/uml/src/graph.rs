@@ -1,11 +1,11 @@
 use indexmap::{IndexMap, IndexSet};
 
-use crate::diff::{FileChange, FileKind, MoveSyntax, moved_in};
 use crate::ports::{Call, Function, Language, PortError, Repo};
 use crate::sequences::{
     ChangedFile, Component, Components, EdgeStyle, Event, Lifeline, Overview, OverviewBox,
     OverviewEdge, OverviewRow, Sequence, Sequences, Status, Uses,
 };
+use diff::{FileChange, FileKind, MoveSyntax, moved_in};
 
 struct Touched {
     function: Function,

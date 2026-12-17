@@ -2,7 +2,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-use crate::diff::matching_blocks;
+use crate::matching_blocks;
 
 pub const REVIEW_CONTEXT_LINES: u32 = 7;
 const LONGEST_MARKED_LINE: usize = 1000;

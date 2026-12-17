@@ -1,0 +1,12 @@
+[package]
+name = "draw"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+base64 = "0.22"
+indexmap = "2"
+regex = "1"
+ttf-parser = "0.25"
+uml = { path = "../uml" }

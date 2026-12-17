@@ -13,7 +13,7 @@ use canvas::{Anchor, Canvas, TextAt, n};
 use style::{LEGEND_ORDER, NOTE_BACKGROUND, status_class, status_word};
 use text::{Weight, esc, esc_attr, rich, rich_width, sans_width};
 
-use crate::sequences::{Sequence, Sequences, Status};
+use uml::sequences::{Sequence, Sequences, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fonts {

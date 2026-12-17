@@ -1,8 +1,9 @@
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
-use diff_core::{Fonts, Languages};
+use draw::Fonts;
 use serde_json::{Value, json};
+use uml::Languages;
 
 use crate::api::dto::protocol::{DRAW, LIST_WATCHES, READ_GRAPH, START_WATCHING, STOP_WATCHING};
 use crate::api::{client, mcp};
@@ -123,17 +124,17 @@ fn graph(folder: &str, baseline: &str, out: &str) -> Result<(), String> {
         swift_cache: Paths::from_home()?.swift_cache(),
     }
     .for_folder(&folder);
-    let sequences = diff_core::build(&repo, &baseline, &mut languages).map_err(|error| error.0)?;
+    let sequences = uml::build(&repo, &baseline, &mut languages).map_err(|error| error.0)?;
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let json = serde_json::to_string_pretty(&sequences).map_err(|error| error.to_string())?;
     std::fs::write(out.join("sequences.json"), json).map_err(|error| error.to_string())?;
     std::fs::write(
         out.join("sequences.svg"),
-        diff_core::svg(&sequences, Fonts::Embedded),
+        draw::svg(&sequences, Fonts::Embedded),
     )
     .map_err(|error| error.to_string())?;
-    for problem in diff_core::problems(&sequences) {
+    for problem in draw::problems(&sequences) {
         eprintln!("obelus: {problem}");
     }
     println!("{}", out.display());

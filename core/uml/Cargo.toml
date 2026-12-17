@@ -1,17 +1,10 @@
 [package]
-name = "diff_core"
+name = "uml"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
-[lib]
-name = "diff_core"
-path = "src/lib.rs"
-
 [dependencies]
-base64 = "0.22"
+diff = { path = "../diff" }
 indexmap = { version = "2", features = ["serde"] }
-regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
-ttf-parser = "0.25"

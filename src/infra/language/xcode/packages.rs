@@ -2,9 +2,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use diff_core::PortError;
 use indexmap::IndexMap;
 use serde_json::Value;
+use uml::PortError;
 
 use super::project::{Target, XcodeProject};
 use super::{Toolchain, fingerprint, shell_words, written};

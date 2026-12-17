@@ -2,11 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, Weak};
 
-use diff_core::{
-    Changes, Fonts, Highlighter, Language, Languages, Liveness, PortError, Repo, Repos, Store,
-    WatchRecord,
-};
+use draw::Fonts;
 use indexmap::IndexMap;
+use uml::{
+    Changes, Highlighter, Language, Languages, Liveness, PortError, Repo, Repos, Store, WatchRecord,
+};
 
 use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
@@ -43,7 +43,7 @@ fn build(
     baseline: &str,
     languages: &mut [Box<dyn Language>],
 ) -> Result<Arc<Built>, String> {
-    let sequences = diff_core::build(repo, baseline, languages).map_err(|error| error.0)?;
+    let sequences = uml::build(repo, baseline, languages).map_err(|error| error.0)?;
     Built::of(sequences).map(Arc::new)
 }
 
@@ -265,8 +265,8 @@ impl Watching {
     pub fn draw(&self, id: &str, file: Option<&str>, fonts: Fonts) -> Result<String, PortError> {
         let built = self.settled(id)?;
         Ok(match file {
-            None => diff_core::svg(&built.sequences, fonts),
-            Some(path) => diff_core::svg(&built.sequences.through_file(path), fonts),
+            None => draw::svg(&built.sequences, fonts),
+            Some(path) => draw::svg(&built.sequences.through_file(path), fonts),
         })
     }
 
@@ -279,14 +279,14 @@ impl Watching {
             (watch.record.folder.clone(), watch.record.baseline.clone())
         };
         let repo = self.inner.ports.repos.open(Path::new(&folder), &baseline);
-        let patch = repo.patch(file, diff_core::review::REVIEW_CONTEXT_LINES)?;
-        let mut diff = diff_core::review::file_diff(&patch);
+        let patch = repo.patch(file, diff::review::REVIEW_CONTEXT_LINES)?;
+        let mut diff = diff::review::file_diff(&patch);
         let tokens_of = |lines: Option<Vec<String>>| {
             lines
                 .map(|lines| self.inner.ports.highlighter.tokens(file, &lines.join("\n")))
                 .unwrap_or_default()
         };
-        diff_core::review::paint(
+        diff::review::paint(
             &mut diff,
             &tokens_of(repo.baseline_lines(file)?),
             &tokens_of(repo.folder_lines(file)?),
@@ -343,7 +343,7 @@ impl Watching {
 
     pub fn components(&self, id: &str) -> Result<String, PortError> {
         let built = self.latest(id)?;
-        Ok(diff_core::components_svg(&built.sequences, Fonts::Named))
+        Ok(draw::components_svg(&built.sequences, Fonts::Named))
     }
 
     pub fn drawing(&self, id: &str, sequence: &str) -> Result<String, PortError> {
@@ -352,7 +352,7 @@ impl Watching {
             .sequences
             .single(sequence)
             .ok_or_else(|| PortError(format!("watch {id} has no graph {sequence}")))?;
-        Ok(diff_core::svg(&single, Fonts::Named))
+        Ok(draw::svg(&single, Fonts::Named))
     }
 
     pub fn shown(&self) -> Vec<Shown> {

@@ -1,5 +1,5 @@
-use diff_core::Sequences;
 use serde::Serialize;
+use uml::Sequences;
 
 #[derive(Clone)]
 pub struct Built {

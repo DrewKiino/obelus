@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 
-use diff_core::{Changes, PortError};
 use indexmap::IndexSet;
 use notify::{Event, RecursiveMode, Watcher};
+use uml::{Changes, PortError};
 
 use super::git::run;
 

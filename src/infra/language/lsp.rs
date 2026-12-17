@@ -5,10 +5,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::common::lock::{locked, waited};
-use diff_core::{Call, Function, Place, PlaceKind, Places, PortError};
 use indexmap::{IndexMap, IndexSet};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
+use uml::{Call, Function, Place, PlaceKind, Places, PortError};
 
 const PLACE_TEXT_LIMIT: usize = 200;
 const PATH_KEEPS: &AsciiSet = &CONTROLS

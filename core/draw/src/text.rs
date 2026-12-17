@@ -20,12 +20,12 @@ pub(super) enum Weight {
 }
 
 const FONT_FILES: [&[u8]; 6] = [
-    include_bytes!("../../assets/fonts/Geist-Regular.ttf"),
-    include_bytes!("../../assets/fonts/Geist-SemiBold.ttf"),
-    include_bytes!("../../assets/fonts/Geist-Bold.ttf"),
-    include_bytes!("../../assets/fonts/GeistMono-Regular.ttf"),
-    include_bytes!("../../assets/fonts/GeistMono-SemiBold.ttf"),
-    include_bytes!("../../assets/fonts/GeistMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/Geist-Regular.ttf"),
+    include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Geist-Bold.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Bold.ttf"),
 ];
 
 static FACES: LazyLock<Vec<Face<'static>>> = LazyLock::new(|| {

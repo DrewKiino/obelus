@@ -3,7 +3,7 @@ use indexmap::{IndexMap, IndexSet};
 use super::canvas::{Anchor, Canvas, TextAt};
 use super::style::status_class;
 use super::text::{Weight, esc, sans_width};
-use crate::sequences::{Components, Status};
+use uml::sequences::{Components, Status};
 
 const BOX_HEIGHT: f64 = 52.0;
 const BOX_PAD: f64 = 18.0;

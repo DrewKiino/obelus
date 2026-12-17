@@ -6,9 +6,9 @@ mod project;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use diff_core::PortError;
 use indexmap::IndexMap;
 use serde_json::json;
+use uml::PortError;
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 use project::{Platform, Target, XcodeProject};

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use diff_core::diff::{FileChange, parse_unified_zero};
-use diff_core::{Liveness, PortError, Repo, Repos};
+use diff::{FileChange, parse_unified_zero};
+use uml::{Liveness, PortError, Repo, Repos};
 
 pub struct GitRepo {
     folder: PathBuf,

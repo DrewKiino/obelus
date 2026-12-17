@@ -1,5 +1,5 @@
-use diff_core::sequences::ChangedFile;
 use serde::Serialize;
+use uml::sequences::ChangedFile;
 
 use crate::domain::build::{DrawnFile, NotRead};
 

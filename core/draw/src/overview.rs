@@ -3,7 +3,7 @@ use indexmap::{IndexMap, IndexSet};
 use super::canvas::{Anchor, Canvas, TextAt};
 use super::style::status_class;
 use super::text::{Weight, esc, rich, rich_width, sans_width};
-use crate::sequences::{EdgeStyle, OverviewBox, OverviewEdge, OverviewRow, Sequences, Status};
+use uml::sequences::{EdgeStyle, OverviewBox, OverviewEdge, OverviewRow, Sequences, Status};
 
 const OVERVIEW_WIDTH: f64 = 1090.0;
 const MIN_BOX_W: f64 = 150.0;

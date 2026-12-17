@@ -6,7 +6,7 @@ use super::text::{
     RefText, Weight, esc, file_lines_joined, ref_texts, rich, rich_width, sans_width,
     without_backticks,
 };
-use crate::sequences::{Event, Sequence, Status};
+use uml::sequences::{Event, Sequence, Status};
 
 const BOX_PAD: f64 = 12.0;
 const BOX_GAP: f64 = 12.0;

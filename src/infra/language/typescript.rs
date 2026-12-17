@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use diff_core::{Call, Function, Language, Places, PortError};
 use serde_json::json;
+use uml::{Call, Function, Language, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 

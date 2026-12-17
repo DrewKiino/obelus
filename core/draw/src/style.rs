@@ -1,4 +1,4 @@
-use crate::sequences::Status;
+use uml::sequences::Status;
 
 pub(super) const NOTE_BACKGROUND: &str = "#FFFFFF";
 const MUTE: &str = "#5D646C";

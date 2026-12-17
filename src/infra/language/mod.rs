@@ -7,7 +7,7 @@ mod xcode;
 
 use std::path::{Path, PathBuf};
 
-use diff_core::{Language, Languages};
+use uml::{Language, Languages};
 
 pub struct LanguageServers {
     pub swift_cache: PathBuf,

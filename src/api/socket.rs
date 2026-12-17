@@ -1,7 +1,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 
-use diff_core::Fonts;
+use draw::Fonts;
 use serde_json::Value;
 
 use crate::api::dto::protocol::{

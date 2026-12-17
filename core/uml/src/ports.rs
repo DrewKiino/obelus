@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::Serialize;
 
-use crate::diff::FileChange;
+use diff::FileChange;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortError(pub String);
@@ -94,7 +94,7 @@ pub trait Repo: Send + Sync {
 }
 
 pub trait Highlighter: Send + Sync {
-    fn tokens(&self, path: &str, text: &str) -> crate::review::LineTokens;
+    fn tokens(&self, path: &str, text: &str) -> diff::review::LineTokens;
 }
 
 pub trait Changes: Send + Sync {

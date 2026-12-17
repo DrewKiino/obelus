@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use diff_core::PortError;
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
+use uml::PortError;
 
 const PROJECT_FILE: &str = "project.pbxproj";
 const INHERITED: &str = "$(inherited)";

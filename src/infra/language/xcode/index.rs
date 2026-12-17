@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
-use diff_core::PortError;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use uml::PortError;
 
 use super::{fingerprint, written};
 
