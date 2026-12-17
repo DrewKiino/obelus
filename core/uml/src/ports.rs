@@ -297,6 +297,7 @@ pub trait Store: Send + Sync {
 
 pub trait Repos: Send + Sync {
     fn open(&self, folder: &std::path::Path, comparison: &Comparison) -> Box<dyn Repo>;
+    fn remove_exports(&self, in_use: &[std::path::PathBuf]);
 }
 
 pub trait Languages: Send + Sync {

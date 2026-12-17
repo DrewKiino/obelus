@@ -12,6 +12,7 @@ pub struct Reading {
     pub folder: Option<PathBuf>,
     pub languages: Vec<Box<dyn Language>>,
     pub halt: Halt,
+    pub serial: u64,
 }
 
 pub type SharedLanguages = Arc<Mutex<Reading>>;
@@ -47,6 +48,7 @@ pub struct Watch {
     pub signal: Sender<Signal>,
     pub languages: SharedLanguages,
     pub halt: Halt,
+    pub serial: u64,
     pub _watcher: Box<dyn Send>,
 }
 

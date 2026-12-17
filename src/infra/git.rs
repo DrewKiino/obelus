@@ -571,6 +571,19 @@ impl Repos for GitRepos {
     fn open(&self, folder: &Path, comparison: &Comparison) -> Box<dyn Repo> {
         Box::new(GitRepo::open(folder, comparison, &self.ceilings))
     }
+
+    fn remove_exports(&self, in_use: &[PathBuf]) {
+        let Ok(entries) = std::fs::read_dir(&self.ceilings) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let exporting = entry.file_name().to_string_lossy().contains(".partial-");
+            if !exporting && !in_use.contains(&path) {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+        }
+    }
 }
 
 impl Repo for GitRepo {

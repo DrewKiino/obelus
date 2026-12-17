@@ -1,4 +1,5 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -39,6 +40,8 @@ struct Inner {
     watches: Mutex<IndexMap<String, Watch>>,
     histories: Mutex<IndexMap<String, Arc<History>>>,
     kept: Mutex<IndexMap<String, Arc<Built>>>,
+    readings: Mutex<IndexMap<u64, PathBuf>>,
+    serials: AtomicU64,
     observer: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -53,17 +56,44 @@ fn build(
     inner: &Weak<Inner>,
     listed: Listed,
 ) -> Result<Arc<Built>, String> {
-    let folder = repo.reading_folder().map_err(|error| error.0)?;
-    if reading.folder.as_ref() != Some(&folder) {
-        let inner = inner
-            .upgrade()
-            .ok_or_else(|| "the watch stopped".to_string())?;
-        reading.languages = inner.ports.languages.for_folder(&folder, &reading.halt);
-        reading.folder = Some(folder);
-    }
+    let inner = inner
+        .upgrade()
+        .ok_or_else(|| "the watch stopped".to_string())?;
+    read_in(&inner, repo, reading).map_err(|error| error.0)?;
     let change_set =
         uml::change_set(repo, &mut reading.languages, listed).map_err(|error| error.0)?;
     Built::of(change_set).map(Arc::new)
+}
+
+fn read_in(inner: &Inner, repo: &dyn Repo, reading: &mut Reading) -> Result<(), PortError> {
+    let folder = {
+        let mut readings = locked(&inner.readings);
+        if reading.halt.halted() {
+            return Err(PortError("the watch stopped".to_string()));
+        }
+        let folder = repo.reading_folder()?;
+        readings.insert(reading.serial, folder.clone());
+        folder
+    };
+    if reading.folder.as_ref() != Some(&folder) {
+        reading.languages = inner.ports.languages.for_folder(&folder, &reading.halt);
+        reading.folder = Some(folder);
+    }
+    Ok(())
+}
+
+fn inside(folder: &Path, file: &str) -> bool {
+    let relative = Path::new(file);
+    let plain = relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)));
+    let resolved_inside = match folder.join(relative).canonicalize() {
+        Ok(path) => folder
+            .canonicalize()
+            .is_ok_and(|folder| path.starts_with(folder)),
+        Err(_) => true,
+    };
+    plain && resolved_inside
 }
 
 fn comparison_shown(comparison: &Comparison, compared: Option<&str>) -> String {
@@ -220,6 +250,9 @@ fn work(
         }
         shared.settled.notify_all();
         observe(&inner);
+        if let Some(inner) = inner.upgrade() {
+            inner.remove_unused_exports();
+        }
     };
     locked(&shared.state).ended = Some(ended);
     shared.settled.notify_all();
@@ -232,6 +265,16 @@ fn observe(inner: &Weak<Inner>) {
 }
 
 impl Inner {
+    fn remove_unused_exports(&self) {
+        let readings = locked(&self.readings);
+        let in_use: Vec<PathBuf> = readings.values().cloned().collect();
+        self.ports.repos.remove_exports(&in_use);
+    }
+
+    fn release_reading(&self, serial: u64) {
+        locked(&self.readings).shift_remove(&serial);
+    }
+
     fn kept_build(&self, key: &str) -> Option<Arc<Built>> {
         let mut kept = locked(&self.kept);
         let built = kept.shift_remove(key)?;
@@ -251,7 +294,12 @@ impl Inner {
     fn forget(&self, id: &str) {
         let removed = locked(&self.watches).shift_remove(id);
         let _ = self.ports.store.remove(id);
-        drop(removed);
+        if let Some(watch) = removed {
+            let serial = watch.serial;
+            drop(watch);
+            self.release_reading(serial);
+            self.remove_unused_exports();
+        }
         (self.observer)();
     }
 }
@@ -274,6 +322,8 @@ impl Watching {
                 watches: Mutex::new(IndexMap::new()),
                 histories: Mutex::new(IndexMap::new()),
                 kept: Mutex::new(IndexMap::new()),
+                readings: Mutex::new(IndexMap::new()),
+                serials: AtomicU64::new(0),
                 observer,
             }),
         }
@@ -309,8 +359,12 @@ impl Watching {
             })
         };
         let watcher = self.inner.ports.changes.watch(&folder, on_change)?;
-        let reading = Reading::default();
+        let reading = Reading {
+            serial: self.inner.serials.fetch_add(1, Ordering::Relaxed),
+            ..Reading::default()
+        };
         let halt = reading.halt.clone();
+        let serial = reading.serial;
         let languages: SharedLanguages = Arc::new(Mutex::new(reading));
         let _ = signal.send(Signal::Changed);
         {
@@ -328,6 +382,7 @@ impl Watching {
                 signal,
                 languages,
                 halt,
+                serial,
                 _watcher: watcher,
             },
         );
@@ -373,7 +428,11 @@ impl Watching {
         repo.compared()?;
         self.inner.ports.store.set_diff(id, comparison)?;
         let replaced = locked(&self.inner.watches).shift_remove(id);
-        drop(replaced);
+        if let Some(watch) = replaced {
+            let serial = watch.serial;
+            drop(watch);
+            self.inner.release_reading(serial);
+        }
         if let Err(error) = self.begin(record.clone()) {
             self.inner.forget(id);
             return Err(error);
@@ -480,7 +539,9 @@ impl Watching {
         column: u32,
     ) -> Result<String, PortError> {
         let (_, languages) = self.record_of(id)?;
+        let repo = self.snapshot(id)?;
         let mut reading = locked(&languages);
+        read_in(&self.inner, repo.as_ref(), &mut reading)?;
         let language = reading
             .languages
             .iter_mut()
@@ -491,15 +552,9 @@ impl Watching {
     }
 
     pub fn file(&self, id: &str, file: &str) -> Result<String, PortError> {
+        let (record, _) = self.record_of(id)?;
         let repo = self.snapshot(id)?;
-        let folder = repo.reading_folder()?;
-        let inside = folder
-            .join(file)
-            .canonicalize()
-            .ok()
-            .zip(folder.canonicalize().ok())
-            .is_some_and(|(path, folder)| path.starts_with(folder));
-        if !inside {
+        if !inside(Path::new(&record.folder), file) {
             return Err(PortError(format!(
                 "{file} is not a file in the watched folder"
             )));
