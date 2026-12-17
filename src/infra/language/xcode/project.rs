@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde_json::{Map, Value};
 use uml::PortError;
 
@@ -13,6 +13,7 @@ const SWIFT_EXTENSION: &str = "swift";
 const ASSET_CATALOG_EXTENSION: &str = "xcassets";
 const XCFRAMEWORK_EXTENSION: &str = "xcframework";
 const FRAMEWORK_EXTENSION: &str = "framework";
+const SYNCHRONIZED_GROUP: &str = "PBXFileSystemSynchronizedRootGroup";
 const RESOLVED_PACKAGES: &str = "project.xcworkspace/xcshareddata/swiftpm/Package.resolved";
 const PROJECT_FOLDER_SETTINGS: [&str; 2] = ["$(SRCROOT)", "$(PROJECT_DIR)"];
 
@@ -344,11 +345,66 @@ fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|found| found == extension)
 }
 
+fn swift_files_under(path: &Path) -> Vec<PathBuf> {
+    if path.is_file() {
+        return match has_extension(path, SWIFT_EXTENSION) {
+            true => vec![path.to_path_buf()],
+            false => Vec::new(),
+        };
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .flat_map(|entry| swift_files_under(&entry.path()))
+        .collect();
+    files.sort();
+    files
+}
+
+fn synchronized_sources(
+    objects: &Objects,
+    locations: &Locations<'_>,
+    target_id: &str,
+    target: &Value,
+) -> Vec<PathBuf> {
+    let own_groups: Vec<&str> = ids(target, "fileSystemSynchronizedGroups").collect();
+    objects
+        .iter()
+        .filter(|(_, group)| text(group, "isa") == Some(SYNCHRONIZED_GROUP))
+        .filter_map(|(id, group)| {
+            let folder = locations.of(id)?;
+            let exceptions: Vec<PathBuf> = ids(group, "exceptions")
+                .filter_map(|id| objects.get(id))
+                .filter(|set| text(set, "target") == Some(target_id))
+                .flat_map(|set| ids(set, "membershipExceptions"))
+                .map(|path| folder.join(path))
+                .collect();
+            let files: Vec<PathBuf> = if own_groups.contains(&id.as_str()) {
+                swift_files_under(&folder)
+                    .into_iter()
+                    .filter(|file| !exceptions.iter().any(|left_out| file.starts_with(left_out)))
+                    .collect()
+            } else {
+                exceptions
+                    .iter()
+                    .flat_map(|added| swift_files_under(added))
+                    .collect()
+            };
+            Some(files)
+        })
+        .flatten()
+        .collect()
+}
+
 fn read_target(
     objects: &Objects,
     project_settings: &Map<String, Value>,
     locations: &Locations<'_>,
     packages: &IndexMap<&str, &str>,
+    target_id: &str,
     target: &Value,
 ) -> Option<Target> {
     if text(target, "isa") != Some("PBXNativeTarget") {
@@ -364,10 +420,11 @@ fn read_target(
         Platform::Ios => "IPHONEOS_DEPLOYMENT_TARGET",
         Platform::Macos => "MACOSX_DEPLOYMENT_TARGET",
     };
-    let sources = phase_files(objects, target, "PBXSourcesBuildPhase")
+    let sources: IndexSet<PathBuf> = phase_files(objects, target, "PBXSourcesBuildPhase")
         .into_iter()
         .filter_map(|id| locations.of(id))
         .filter(|path| has_extension(path, SWIFT_EXTENSION))
+        .chain(synchronized_sources(objects, locations, target_id, target))
         .collect();
     let asset_catalogs = phase_files(objects, target, "PBXResourcesBuildPhase")
         .into_iter()
@@ -414,7 +471,7 @@ fn read_target(
         conditions: settings.words("SWIFT_ACTIVE_COMPILATION_CONDITIONS"),
         application: text(target, "productType") == Some(APPLICATION_TYPE),
         name,
-        sources,
+        sources: sources.into_iter().collect(),
         asset_catalogs,
         products,
         platform,
@@ -437,9 +494,16 @@ impl XcodeProject {
         let locations = Locations::new(&objects, &folder);
         let packages = package_urls(&objects);
         let targets = ids(root, "targets")
-            .filter_map(|id| objects.get(id))
-            .filter_map(|target| {
-                read_target(&objects, &project_settings, &locations, &packages, target)
+            .filter_map(|id| objects.get(id).map(|target| (id, target)))
+            .filter_map(|(id, target)| {
+                read_target(
+                    &objects,
+                    &project_settings,
+                    &locations,
+                    &packages,
+                    id,
+                    target,
+                )
             })
             .collect();
         let resolved = Some(path.join(RESOLVED_PACKAGES)).filter(|resolved| resolved.is_file());
