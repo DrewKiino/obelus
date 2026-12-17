@@ -4,11 +4,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use diff_core::Fonts;
 use serde_json::Value;
 
-use crate::protocol::{
+use crate::api::dto::protocol::{
     DRAW, LIST_WATCHES, READ_GRAPH, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply, decode,
     encode,
 };
-use crate::watching::Watching;
+use crate::service::watch_service::Watching;
 
 const EMBEDDED_FONTS: &str = "embedded";
 

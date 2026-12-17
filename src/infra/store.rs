@@ -1,6 +1,7 @@
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
+use crate::common::lock::locked;
 use diff_core::{PortError, Store, WatchRecord};
 use rusqlite::{Connection, params};
 
@@ -29,9 +30,7 @@ impl SqliteStore {
     }
 
     fn connection(&self) -> MutexGuard<'_, Connection> {
-        self.connection
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        locked(&self.connection)
     }
 }
 

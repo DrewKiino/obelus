@@ -1,0 +1,39 @@
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex};
+
+use diff_core::WatchRecord;
+
+use super::build::Built;
+
+#[derive(Default)]
+pub struct State {
+    pub branch: String,
+    pub requested: u64,
+    pub built: u64,
+    pub outcome: Option<Result<Arc<Built>, String>>,
+    pub ended: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Shared {
+    pub state: Mutex<State>,
+    pub settled: Condvar,
+}
+
+pub enum Signal {
+    Changed,
+    Stop,
+}
+
+pub struct Watch {
+    pub record: WatchRecord,
+    pub shared: Arc<Shared>,
+    pub signal: Sender<Signal>,
+    pub _watcher: Box<dyn Send>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.signal.send(Signal::Stop);
+    }
+}

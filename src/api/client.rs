@@ -6,8 +6,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use crate::paths::Paths;
-use crate::protocol::{ToolCall, ToolReply, decode, encode};
+use crate::api::dto::protocol::{ToolCall, ToolReply, decode, encode};
+use crate::common::paths::Paths;
 
 pub fn ensure_serving(paths: &Paths) -> Result<(), String> {
     if UnixStream::connect(paths.socket()).is_ok() {

@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
 
-use crate::events::Events;
-use crate::watching::Watching;
+use crate::api::events::Events;
+use crate::service::watch_service::Watching;
 
-const INDEX: &str = include_str!("../page/index.html");
-const STYLE: &str = include_str!("../page/obelus.css");
-const SCRIPT: &str = include_str!("../page/obelus.js");
+const INDEX: &str = include_str!("../../page/index.html");
+const STYLE: &str = include_str!("../../page/obelus.css");
+const SCRIPT: &str = include_str!("../../page/obelus.js");
 const ALLOWED_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
 
 struct Request {

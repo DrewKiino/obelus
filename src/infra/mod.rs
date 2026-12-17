@@ -1,4 +1,5 @@
-pub mod changes;
 pub mod git;
 pub mod language;
+pub mod login_path;
 pub mod store;
+pub mod watcher;

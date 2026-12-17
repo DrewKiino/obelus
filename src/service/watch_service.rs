@@ -1,147 +1,18 @@
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, Weak};
 
 use diff_core::{
-    Changes, Fonts, Language, Languages, Liveness, PortError, Repo, Repos, Sequences, Store,
-    WatchRecord,
+    Changes, Fonts, Language, Languages, Liveness, PortError, Repo, Repos, Store, WatchRecord,
 };
 use indexmap::IndexMap;
-use serde::Serialize;
+
+use crate::api::dto::shown::{Shown, Started};
+use crate::common::lock::{locked, waited};
+use crate::domain::build::Built;
+use crate::domain::watch::{Shared, Signal, Watch};
 
 const SHORT_SHA: usize = 10;
-
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-#[derive(Clone)]
-struct Built {
-    sequences: Sequences,
-    json: String,
-    drawn_files: Vec<DrawnFile>,
-    not_read: Vec<NotRead>,
-}
-
-#[derive(Clone, Serialize)]
-pub struct NotRead {
-    pub path: String,
-    pub reason: String,
-}
-
-fn not_read(sequences: &Sequences) -> Vec<NotRead> {
-    sequences
-        .files
-        .iter()
-        .filter_map(|file| {
-            file.not_read.as_ref().map(|reason| NotRead {
-                path: file.path.clone(),
-                reason: reason.clone(),
-            })
-        })
-        .collect()
-}
-
-#[derive(Clone, Serialize)]
-pub struct Graph {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Serialize)]
-pub struct DrawnFile {
-    pub path: String,
-    pub graphs: Vec<Graph>,
-}
-
-fn drawn_files(sequences: &Sequences) -> Vec<DrawnFile> {
-    let drawn_in_order: Vec<_> = sequences
-        .sequences
-        .iter()
-        .filter(|sequence| sequence.added)
-        .chain(
-            sequences
-                .sequences
-                .iter()
-                .filter(|sequence| !sequence.added),
-        )
-        .filter(|sequence| !sequence.events.is_empty())
-        .collect();
-    sequences
-        .files
-        .iter()
-        .map(|file| DrawnFile {
-            path: file.path.clone(),
-            graphs: drawn_in_order
-                .iter()
-                .filter(|sequence| sequence.files.contains(&file.path))
-                .map(|sequence| Graph {
-                    id: sequence.id.clone(),
-                    name: sequence.name.clone(),
-                })
-                .collect(),
-        })
-        .filter(|file| !file.graphs.is_empty())
-        .collect()
-}
-
-#[derive(Default)]
-struct State {
-    branch: String,
-    requested: u64,
-    built: u64,
-    outcome: Option<Result<Arc<Built>, String>>,
-    ended: Option<String>,
-}
-
-#[derive(Default)]
-struct Shared {
-    state: Mutex<State>,
-    settled: Condvar,
-}
-
-enum Signal {
-    Changed,
-    Stop,
-}
-
-struct Watch {
-    record: WatchRecord,
-    shared: Arc<Shared>,
-    signal: Sender<Signal>,
-    _watcher: Box<dyn Send>,
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        let _ = self.signal.send(Signal::Stop);
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Started {
-    pub id: String,
-    pub folder: String,
-    pub baseline: String,
-    pub branch: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Shown {
-    pub id: String,
-    pub folder: String,
-    pub baseline: String,
-    pub branch: String,
-    pub building: bool,
-    pub error: Option<String>,
-    pub version: u64,
-    pub drawn: bool,
-    pub changed: Vec<diff_core::sequences::ChangedFile>,
-    pub files: Vec<DrawnFile>,
-    pub not_read: Vec<NotRead>,
-}
 
 pub struct Ports {
     pub store: Box<dyn Store>,
@@ -171,13 +42,7 @@ fn build(
     languages: &mut [Box<dyn Language>],
 ) -> Result<Arc<Built>, String> {
     let sequences = diff_core::build(repo, baseline, languages).map_err(|error| error.0)?;
-    let json = serde_json::to_string_pretty(&sequences).map_err(|error| error.to_string())?;
-    Ok(Arc::new(Built {
-        drawn_files: drawn_files(&sequences),
-        not_read: not_read(&sequences),
-        json,
-        sequences,
-    }))
+    Built::of(sequences).map(Arc::new)
 }
 
 fn work(
@@ -366,10 +231,7 @@ impl Watching {
                     None => Err(PortError(format!("watch {id} has no graph"))),
                 };
             }
-            state = shared
-                .settled
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+            state = waited(&shared.settled, state);
         }
     }
 

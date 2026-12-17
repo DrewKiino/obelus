@@ -4,14 +4,15 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 
-use crate::adapters::changes::FileChanges;
-use crate::adapters::git::GitRepos;
-use crate::adapters::language::LanguageServers;
-use crate::adapters::store::SqliteStore;
-use crate::events::Events;
-use crate::paths::Paths;
-use crate::watching::{Ports, Watching};
-use crate::{http, login_path, socket};
+use crate::api::events::Events;
+use crate::api::{http, socket};
+use crate::common::paths::Paths;
+use crate::infra::git::GitRepos;
+use crate::infra::language::LanguageServers;
+use crate::infra::login_path;
+use crate::infra::store::SqliteStore;
+use crate::infra::watcher::FileChanges;
+use crate::service::watch_service::{Ports, Watching};
 
 pub const DEFAULT_PORT: u16 = 7337;
 const KEY_BYTES: usize = 16;

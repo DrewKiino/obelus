@@ -2,8 +2,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex};
 
+use crate::common::lock::{locked, waited};
 use diff_core::{Call, Function, PortError};
 use indexmap::{IndexMap, IndexSet};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
@@ -64,10 +65,6 @@ pub struct LspServer {
     language_id: fn(&str) -> &'static str,
     opened: IndexMap<String, (i64, String)>,
     symbols: IndexMap<String, (String, FileSymbols)>,
-}
-
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn send(writer: &Mutex<Option<ChildStdin>>, message: &Value) -> Result<(), String> {
@@ -320,7 +317,7 @@ impl LspServer {
             if ready {
                 return Ok(());
             }
-            state = changed.wait(state).unwrap_or_else(PoisonError::into_inner);
+            state = waited(changed, state);
         }
     }
 

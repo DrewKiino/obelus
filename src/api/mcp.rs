@@ -1,11 +1,12 @@
 use std::io::{self, BufRead, Stdout, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use crate::client;
-use crate::paths::Paths;
-use crate::protocol::{SERVER_NAME, ToolReply, instructions, tools};
+use crate::api::client;
+use crate::api::dto::protocol::{SERVER_NAME, ToolReply, instructions, tools};
+use crate::common::lock::locked;
+use crate::common::paths::Paths;
 
 const SUPPORTED_REVISIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -16,7 +17,7 @@ struct Rpc {
 
 impl Rpc {
     fn write(&self, message: &Value) {
-        let mut stdout = self.stdout.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut stdout = locked(&self.stdout);
         let _ = writeln!(stdout, "{message}");
         let _ = stdout.flush();
     }
