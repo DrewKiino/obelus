@@ -1,9 +1,9 @@
 const rowHeight = 44;
 const pageSize = 200;
 const overscanRows = 8;
-const laneStart = 14;
-const laneGap = 14;
-const textGap = 10;
+const laneStart = 10;
+const laneGap = 10;
+const textGap = 8;
 const nodeY = rowHeight / 2;
 const nodeRadius = 4;
 const headRadius = 5;
@@ -39,7 +39,9 @@ const state = {
 };
 
 const laneX = (column) => laneStart + column * laneGap;
-const graphWidth = () => laneX(Math.max(state.lanes, 1) - 1) + textGap + laneGap / 2;
+const textAfter = (column) => laneX(column) + textGap + laneGap / 2;
+const graphWidth = () => textAfter(Math.max(state.lanes, 1) - 1);
+const edgeColumns = (edges) => edges.flatMap((edge) => [edge.fromColumn, edge.toColumn]);
 
 async function answer(path, options) {
   const response = await fetch(path, options);
@@ -137,10 +139,24 @@ function refChip(ref) {
   return chip;
 }
 
-function rowElement(listIndex, classNames, lanes, line, meta) {
+function headColumnAbove() {
+  const headCommit = pageOf(0);
+  return headCommit?.id === state.head ? headCommit.graph.column : 0;
+}
+
+function widestColumnAt(listIndex, commit) {
+  const own = [commit.graph.column, ...edgeColumns(commit.graph.edges)];
+  if (listIndex <= 1) return Math.max(headColumnAbove(), ...own);
+  const above = pageOf(listIndex - 2);
+  if (!above) return Math.max(state.lanes - 1, 0);
+  return Math.max(...own, ...edgeColumns(above.graph.edges));
+}
+
+function rowElement(listIndex, classNames, lanes, line, meta, widestColumn) {
   const row = document.createElement("div");
   row.className = ["history-row", ...classNames].filter(Boolean).join(" ");
   row.style.top = `${listIndex * rowHeight}px`;
+  row.style.paddingLeft = `${textAfter(widestColumn)}px`;
   row.dataset.index = String(listIndex);
   const first = document.createElement("div");
   first.className = "history-line";
@@ -159,7 +175,7 @@ function uncommittedRow() {
   const lanes = lanesOf({ column: headColumn, radius: nodeRadius, className: "history-node is-work", edgeClass: "history-edge is-work" }, edges);
   const pickedAlone = state.selection.uncommitted && state.selection.ids.size === 0;
   const classes = ["is-work", "is-on-head", state.marks.uncommitted ? "is-newer" : null, state.marks.skipped.has("uncommitted") ? "is-skipped" : null, pickedAlone ? "is-picked" : null];
-  const row = rowElement(uncommittedIndex, classes, lanes, [span("history-subject", "Uncommitted changes")], [state.branch ? `on ${state.branch}` : "detached HEAD"]);
+  const row = rowElement(uncommittedIndex, classes, lanes, [span("history-subject", "Uncommitted changes")], [state.branch ? `on ${state.branch}` : "detached HEAD"], headColumn);
   row.dataset.uncommitted = "true";
   return row;
 }
@@ -171,7 +187,7 @@ function commitRow(listIndex, commit) {
   const lanes = lanesOf({ column: commit.graph.column, radius: isHead ? headRadius : nodeRadius, className }, commit.graph.edges);
   const line = [...commit.refs.map(refChip), span("history-subject", commit.subject)];
   const meta = [span("history-sha", commit.id.slice(0, shortShaLength)), `${commit.author} · ${ago(commit.time)}`];
-  const row = rowElement(listIndex, [commit.onHead ? "is-on-head" : "is-off-head", markOf(commit.id)], lanes, line, meta);
+  const row = rowElement(listIndex, [commit.onHead ? "is-on-head" : "is-off-head", markOf(commit.id)], lanes, line, meta, widestColumnAt(listIndex, commit));
   row.dataset.id = commit.id;
   row.title = commit.subject;
   return row;
