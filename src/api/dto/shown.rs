@@ -20,6 +20,7 @@ pub struct Shown {
     pub id: String,
     pub folder: String,
     pub range: String,
+    pub comparison: Comparison,
     pub branch: String,
     pub building: bool,
     pub error: Option<String>,

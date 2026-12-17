@@ -94,6 +94,53 @@ pub trait Repo: Send + Sync {
     fn older_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
     fn file_diff(&self, path: &str, context: u32) -> Result<FileDiff, PortError>;
+    fn marks(&self) -> Result<Marks, PortError>;
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Marks {
+    pub newer: Vec<String>,
+    pub older: Vec<String>,
+    pub skipped: Vec<String>,
+    pub uncommitted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RefKind {
+    Branch,
+    Remote,
+    Tag,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RefName {
+    pub name: String,
+    pub kind: RefKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoggedCommit {
+    pub id: String,
+    pub parents: Vec<String>,
+    pub subject: String,
+    pub author: String,
+    pub time: i64,
+    pub refs: Vec<RefName>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Logged {
+    pub commits: Vec<LoggedCommit>,
+    pub head: Option<String>,
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+}
+
+pub trait Histories: Send + Sync {
+    fn signature(&self, folder: &std::path::Path) -> Result<Vec<u8>, PortError>;
+    fn logged(&self, folder: &std::path::Path) -> Result<Logged, PortError>;
 }
 
 pub trait Highlighter: Send + Sync {
@@ -143,6 +190,16 @@ pub enum Comparison {
         onto: Option<String>,
     },
     RangeDiff(RangeDiff),
+    AgainstBranch {
+        #[serde(default)]
+        a: Option<String>,
+        b: String,
+    },
+    Commits {
+        ids: Vec<String>,
+        #[serde(default)]
+        uncommitted: bool,
+    },
 }
 
 impl Comparison {
@@ -171,6 +228,27 @@ impl Comparison {
                 }
             }
             Comparison::RangeDiff(range_diff) => range_diff.clone(),
+            Comparison::AgainstBranch { a, b } => RangeDiff {
+                old: None,
+                new: Series {
+                    base: b.clone(),
+                    tip: a.clone(),
+                },
+            },
+            Comparison::Commits { uncommitted, .. } => RangeDiff {
+                old: None,
+                new: Series {
+                    base: HEAD.to_string(),
+                    tip: (!uncommitted).then(|| HEAD.to_string()),
+                },
+            },
+        }
+    }
+
+    pub fn picked(&self) -> Option<(&[String], bool)> {
+        match self {
+            Comparison::Commits { ids, uncommitted } => Some((ids, *uncommitted)),
+            _ => None,
         }
     }
 
@@ -183,6 +261,20 @@ impl Comparison {
                 onto.as_deref().unwrap_or(DEFAULT_BRANCH)
             ),
             Comparison::RangeDiff(_) => "range diff".to_string(),
+            Comparison::AgainstBranch { a, b } => {
+                format!("{} against {b}", a.as_deref().unwrap_or("the checkout"))
+            }
+            Comparison::Commits { ids, uncommitted } => {
+                let commits = match ids.len() {
+                    1 => "1 commit".to_string(),
+                    count => format!("{count} commits"),
+                };
+                if *uncommitted {
+                    format!("{commits} and uncommitted work")
+                } else {
+                    commits
+                }
+            }
         }
     }
 }
@@ -202,7 +294,7 @@ pub trait Store: Send + Sync {
 }
 
 pub trait Repos: Send + Sync {
-    fn open(&self, folder: &std::path::Path, range_diff: &RangeDiff) -> Box<dyn Repo>;
+    fn open(&self, folder: &std::path::Path, comparison: &Comparison) -> Box<dyn Repo>;
 }
 
 pub trait Languages: Send + Sync {

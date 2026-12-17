@@ -9,6 +9,7 @@ use crate::api::{http, socket};
 use crate::common::paths::Paths;
 use crate::infra::git::GitRepos;
 use crate::infra::highlight::TreeSitter;
+use crate::infra::history::GitHistories;
 use crate::infra::language::LanguageServers;
 use crate::infra::login_path;
 use crate::infra::settings::SqliteSettings;
@@ -75,6 +76,7 @@ pub fn run(port: u16) -> Result<(), String> {
             }),
             changes: Box::new(FileChanges),
             highlighter: Box::new(TreeSitter::new()),
+            histories: Box::new(GitHistories),
         },
         {
             let events = events.clone();

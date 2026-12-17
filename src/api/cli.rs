@@ -69,6 +69,25 @@ fn comparison_of(words: &[&str]) -> Result<Comparison, String> {
                 new: new_series(new)?,
             }))
         }
+        ["branch", b] => Ok(Comparison::AgainstBranch {
+            a: None,
+            b: b.to_string(),
+        }),
+        ["branch", a, b] => Ok(Comparison::AgainstBranch {
+            a: Some(a.to_string()),
+            b: b.to_string(),
+        }),
+        ["commits", ids @ ..] if !ids.is_empty() => {
+            let uncommitted = ids.contains(&"uncommitted");
+            Ok(Comparison::Commits {
+                ids: ids
+                    .iter()
+                    .filter(|id| **id != "uncommitted")
+                    .map(|id| id.to_string())
+                    .collect(),
+                uncommitted,
+            })
+        }
         _ => Err(USAGE.to_string()),
     }
 }
@@ -170,14 +189,16 @@ comparison, uncommitted when left out:
   rebase [<onto>]                              the work against the commits pushed before a rebase onto <onto> (origin/HEAD)
   range [<old-base>..<old-tip>] <new-base>[..<new-tip>]
                                                the commits after <new-base>, up to <new-tip> or the folder as it is now,
-                                               and with the old series, how they differ from it";
+                                               and with the old series, how they differ from it
+  branch [<a>] <b>                             what <a> (the folder as it is now) has that <b> lacks, since they split
+  commits <commit>... [uncommitted]            what the commits change together, applied in order onto the oldest one's parent";
 
 fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String> {
     let folder = PathBuf::from(folder)
         .canonicalize()
         .map_err(|error| format!("{folder}: {error}"))?;
     let paths = Paths::from_home()?;
-    let repo = GitRepo::open(&folder, &comparison.range_diff(), &paths.ceilings());
+    let repo = GitRepo::open(&folder, comparison, &paths.ceilings());
     let mut languages = LanguageServers {
         swift_cache: paths.swift_cache(),
     }

@@ -5,13 +5,15 @@ use std::sync::{Arc, Mutex, Weak};
 use draw::Fonts;
 use indexmap::IndexMap;
 use uml::{
-    Changes, Comparison, Highlighter, Language, Languages, Liveness, PortError, Repo, Repos, Store,
-    WatchRecord,
+    Changes, Comparison, Highlighter, Histories, Language, Languages, Liveness, Logged, PortError,
+    Repo, Repos, Store, WatchRecord,
 };
 
+use crate::api::dto::history::{HistoryCommit, HistoryPage};
 use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
+use crate::domain::graph::{LaidOutCommit, laid_out_rows, reachable_from};
 use crate::domain::watch::{Shared, SharedLanguages, Signal, Watch};
 
 pub struct Ports {
@@ -20,11 +22,19 @@ pub struct Ports {
     pub languages: Box<dyn Languages>,
     pub changes: Box<dyn Changes>,
     pub highlighter: Box<dyn Highlighter>,
+    pub histories: Box<dyn Histories>,
+}
+
+struct History {
+    signature: Vec<u8>,
+    logged: Logged,
+    commits: Vec<HistoryCommit>,
 }
 
 struct Inner {
     ports: Ports,
     watches: Mutex<IndexMap<String, Watch>>,
+    histories: Mutex<IndexMap<String, Arc<History>>>,
     observer: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -49,7 +59,48 @@ fn opened(inner: &Inner, record: &WatchRecord) -> Box<dyn Repo> {
     inner
         .ports
         .repos
-        .open(Path::new(&record.folder), &record.comparison.range_diff())
+        .open(Path::new(&record.folder), &record.comparison)
+}
+
+fn history_of(signature: Vec<u8>, logged: Logged) -> History {
+    let laid_out: Vec<LaidOutCommit> = logged
+        .commits
+        .iter()
+        .map(|commit| LaidOutCommit {
+            id: &commit.id,
+            parents: &commit.parents,
+        })
+        .collect();
+    let rows = laid_out_rows(&laid_out);
+    let on_head = logged
+        .head
+        .as_deref()
+        .map(|head| reachable_from(&laid_out, head))
+        .unwrap_or_else(|| vec![false; laid_out.len()]);
+    let commits = logged
+        .commits
+        .iter()
+        .zip(rows)
+        .zip(on_head)
+        .map(|((commit, graph), on_head)| HistoryCommit {
+            id: commit.id.clone(),
+            parents: commit.parents.clone(),
+            subject: commit.subject.clone(),
+            author: commit.author.clone(),
+            time: commit.time,
+            refs: commit.refs.clone(),
+            graph,
+            on_head,
+        })
+        .collect();
+    History {
+        signature,
+        logged: Logged {
+            commits: Vec::new(),
+            ..logged
+        },
+        commits,
+    }
 }
 
 fn work(
@@ -130,6 +181,7 @@ impl Watching {
             inner: Arc::new(Inner {
                 ports,
                 watches: Mutex::new(IndexMap::new()),
+                histories: Mutex::new(IndexMap::new()),
                 observer,
             }),
         }
@@ -194,11 +246,7 @@ impl Watching {
         let folder = PathBuf::from(folder)
             .canonicalize()
             .map_err(|error| PortError(format!("{folder}: {error}")))?;
-        let repo = self
-            .inner
-            .ports
-            .repos
-            .open(&folder, &comparison.range_diff());
+        let repo = self.inner.ports.repos.open(&folder, comparison);
         let branch = match repo.liveness() {
             Liveness::Gone { reason } => return Err(PortError(reason)),
             Liveness::Live { branch } => branch,
@@ -371,6 +419,43 @@ impl Watching {
             .map_err(|error| PortError(error.to_string()))
     }
 
+    fn history_for(&self, folder: &str) -> Result<Arc<History>, PortError> {
+        let path = Path::new(folder);
+        let signature = self.inner.ports.histories.signature(path)?;
+        if let Some(history) = locked(&self.inner.histories).get(folder)
+            && history.signature == signature
+        {
+            return Ok(history.clone());
+        }
+        let history = Arc::new(history_of(
+            signature,
+            self.inner.ports.histories.logged(path)?,
+        ));
+        locked(&self.inner.histories).insert(folder.to_string(), history.clone());
+        Ok(history)
+    }
+
+    pub fn history(&self, id: &str, from: usize, count: usize) -> Result<String, PortError> {
+        let (record, _) = self.record_of(id)?;
+        let history = self.history_for(&record.folder)?;
+        let from = from.min(history.commits.len());
+        let until = from.saturating_add(count).min(history.commits.len());
+        serde_json::to_string(&HistoryPage {
+            total: history.commits.len(),
+            head: history.logged.head.as_deref(),
+            branch: history.logged.branch.as_deref(),
+            upstream: history.logged.upstream.as_deref(),
+            commits: &history.commits[from..until],
+        })
+        .map_err(|error| PortError(error.to_string()))
+    }
+
+    pub fn marks(&self, id: &str) -> Result<String, PortError> {
+        let (record, _) = self.record_of(id)?;
+        let marks = opened(&self.inner, &record).marks()?;
+        serde_json::to_string(&marks).map_err(|error| PortError(error.to_string()))
+    }
+
     pub fn components(&self, id: &str) -> Result<String, PortError> {
         let built = self.latest(id)?;
         Ok(draw::components_svg(&built.sequences, Fonts::Named))
@@ -395,6 +480,7 @@ impl Watching {
                     id: watch.record.id.clone(),
                     folder: watch.record.folder.clone(),
                     range: comparison_shown(&watch.record.comparison, state.compared.as_deref()),
+                    comparison: watch.record.comparison.clone(),
                     branch: state.branch.clone(),
                     building: state.built < state.requested,
                     error: latest.as_ref().and_then(|outcome| outcome.clone().err()),

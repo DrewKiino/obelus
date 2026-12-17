@@ -1,3 +1,4 @@
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -6,21 +7,32 @@ use diff::interdiff::{self, PATCH_CONTEXT_LINES};
 use diff::review::{self, FileDiff};
 use diff::{FileChange, FileKind, parse_unified_zero};
 use indexmap::{IndexMap, IndexSet};
-use uml::{Liveness, PortError, RangeDiff, Repo, Repos};
+use uml::{Comparison, Liveness, Marks, PortError, RangeDiff, Repo, Repos};
 
 const HEAD: &str = "HEAD";
 const SHORT_SHA: usize = 10;
 const WORKING_TREE: &str = "working tree";
+const UNCOMMITTED: &str = "uncommitted";
+const PICKED_NAME: &str = "obelus";
+const PICKED_EMAIL: &str = "obelus@localhost";
+const PICKED_DATE: &str = "@0 +0000";
 
 struct OlderSeries {
     from: String,
     tip: String,
 }
 
+struct Chosen {
+    applied: Vec<String>,
+    skipped: Vec<String>,
+    uncommitted: bool,
+}
+
 struct Resolved {
     older: Option<OlderSeries>,
     from: String,
     tip: Option<String>,
+    chosen: Option<Chosen>,
 }
 
 pub struct GitRepo {
@@ -99,15 +111,231 @@ fn resolve(folder: &Path, range_diff: &RangeDiff) -> Result<Resolved, PortError>
             })
         })
         .transpose()?;
-    Ok(Resolved { older, from, tip })
+    Ok(Resolved {
+        older,
+        from,
+        tip,
+        chosen: None,
+    })
+}
+
+fn rev_list(folder: &Path, range: &str) -> Result<Vec<String>, PortError> {
+    run(folder, &["rev-list", range])?
+        .map(|listed| text(listed).lines().map(str::to_string).collect())
+        .ok_or_else(|| PortError(format!("git rev-list {range} failed")))
+}
+
+fn oldest_first(folder: &Path, ids: &[String]) -> Result<Vec<String>, PortError> {
+    let commits = ids
+        .iter()
+        .map(|id| commit_of(folder, id))
+        .collect::<Result<IndexSet<String>, PortError>>()?;
+    let mut walk = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .arg("rev-list")
+        .arg("--topo-order")
+        .args(&commits)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| PortError(format!("git could not start: {error}")))?;
+    let mut newest_first = Vec::new();
+    if let Some(listed) = walk.stdout.take() {
+        for line in BufReader::new(listed).lines().map_while(Result::ok) {
+            if commits.contains(&line) {
+                newest_first.push(line);
+                if newest_first.len() == commits.len() {
+                    break;
+                }
+            }
+        }
+    }
+    let _ = walk.kill();
+    let _ = walk.wait();
+    newest_first.reverse();
+    Ok(newest_first)
+}
+
+fn picked_command(folder: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", PICKED_NAME)
+        .env("GIT_AUTHOR_EMAIL", PICKED_EMAIL)
+        .env("GIT_AUTHOR_DATE", PICKED_DATE)
+        .env("GIT_COMMITTER_NAME", PICKED_NAME)
+        .env("GIT_COMMITTER_EMAIL", PICKED_EMAIL)
+        .env("GIT_COMMITTER_DATE", PICKED_DATE);
+    command
+}
+
+fn applied_tree(
+    folder: &Path,
+    base: &str,
+    onto: &str,
+    commit: &str,
+) -> Result<Option<String>, PortError> {
+    let merge_base = format!("--merge-base={base}");
+    let output = picked_command(
+        folder,
+        &["merge-tree", "--write-tree", &merge_base, onto, commit],
+    )
+    .output()
+    .map_err(|error| PortError(format!("git could not start: {error}")))?;
+    match output.status.code() {
+        Some(0) => Ok(text(output.stdout).lines().next().map(str::to_string)),
+        Some(1) => Ok(None),
+        _ => Err(PortError(format!(
+            "git merge-tree could not apply {}",
+            short(commit)
+        ))),
+    }
+}
+
+fn commit_tree(folder: &Path, tree: &str, parent: &str) -> Result<String, PortError> {
+    let output = picked_command(
+        folder,
+        &["commit-tree", tree, "-p", parent, "-m", PICKED_NAME],
+    )
+    .output()
+    .map_err(|error| PortError(format!("git could not start: {error}")))?;
+    if !output.status.success() {
+        return Err(PortError(format!("git commit-tree {} failed", short(tree))));
+    }
+    Ok(text(output.stdout).trim().to_string())
+}
+
+fn working_tree_commit(folder: &Path, head: &str) -> Result<String, PortError> {
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let index = std::env::temp_dir().join(format!("obelus-index-{}-{started}", std::process::id()));
+    let staged = |args: &[&str]| -> Result<Vec<u8>, PortError> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .env("GIT_INDEX_FILE", &index)
+            .output()
+            .map_err(|error| PortError(format!("git could not start: {error}")))?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(PortError(format!("git {} failed", args.join(" "))))
+        }
+    };
+    let real_index = run(folder, &["rev-parse", "--git-path", "index"])?
+        .map(|path| folder.join(text(path).trim()))
+        .ok_or_else(|| PortError("git could not find the index".to_string()))?;
+    let copied = std::fs::copy(&real_index, &index).is_ok();
+    let tree = (if copied {
+        Ok(Vec::new())
+    } else {
+        staged(&["read-tree", head])
+    })
+    .and_then(|_| staged(&["add", "--all"]))
+    .and_then(|_| staged(&["write-tree"]));
+    let _ = std::fs::remove_file(&index);
+    commit_tree(folder, text(tree?).trim(), head)
+}
+
+fn resolve_picked(folder: &Path, ids: &[String], uncommitted: bool) -> Result<Resolved, PortError> {
+    let head = commit_of(folder, HEAD)?;
+    let ordered = oldest_first(folder, ids)?;
+    let (Some(oldest), Some(newest)) = (ordered.first(), ordered.last()) else {
+        if !uncommitted {
+            return Err(PortError("no commits are selected".to_string()));
+        }
+        return Ok(Resolved {
+            older: None,
+            from: head,
+            tip: None,
+            chosen: Some(Chosen {
+                applied: Vec::new(),
+                skipped: Vec::new(),
+                uncommitted,
+            }),
+        });
+    };
+    let from = commit_of(folder, &format!("{oldest}^")).map_err(|_| {
+        PortError(format!(
+            "{} is the first commit, so it has no parent to compare with",
+            short(oldest)
+        ))
+    })?;
+    let run_of = rev_list(folder, &format!("{from}..{newest}"))?;
+    let whole_run = run_of.len() == ordered.len()
+        && run_of.iter().all(|id| ordered.contains(id))
+        && (!uncommitted || *newest == head);
+    if whole_run {
+        return Ok(Resolved {
+            older: None,
+            from,
+            tip: (!uncommitted).then(|| newest.clone()),
+            chosen: Some(Chosen {
+                applied: ordered,
+                skipped: Vec::new(),
+                uncommitted,
+            }),
+        });
+    }
+    let mut current = from.clone();
+    let mut applied = Vec::new();
+    let mut skipped = Vec::new();
+    for commit in ordered {
+        let parent = format!("{commit}^");
+        match applied_tree(folder, &parent, &current, &commit)? {
+            Some(tree) => {
+                current = commit_tree(folder, &tree, &current)?;
+                applied.push(commit);
+            }
+            None => skipped.push(commit),
+        }
+    }
+    let mut kept_uncommitted = false;
+    if uncommitted {
+        let work = working_tree_commit(folder, &head)?;
+        match applied_tree(folder, &head, &current, &work)? {
+            Some(tree) => {
+                current = commit_tree(folder, &tree, &current)?;
+                kept_uncommitted = true;
+            }
+            None => skipped.push(UNCOMMITTED.to_string()),
+        }
+    }
+    Ok(Resolved {
+        older: None,
+        from,
+        tip: Some(current),
+        chosen: Some(Chosen {
+            applied,
+            skipped,
+            uncommitted: kept_uncommitted,
+        }),
+    })
+}
+
+fn resolve_comparison(folder: &Path, comparison: &Comparison) -> Result<Resolved, PortError> {
+    match comparison.picked() {
+        Some((ids, uncommitted)) => resolve_picked(folder, ids, uncommitted),
+        None => resolve(folder, &comparison.range_diff()),
+    }
 }
 
 impl GitRepo {
-    pub fn open(folder: &Path, range_diff: &RangeDiff, ceilings: &Path) -> GitRepo {
+    pub fn open(folder: &Path, comparison: &Comparison, ceilings: &Path) -> GitRepo {
+        let resolved = resolve_comparison(folder, comparison);
+        let reads_working_tree = match &resolved {
+            Ok(resolved) => resolved.tip.is_none(),
+            Err(_) => comparison.range_diff().new.tip.is_none(),
+        };
         GitRepo {
             folder: folder.to_path_buf(),
-            reads_working_tree: range_diff.new.tip.is_none(),
-            resolved: resolve(folder, range_diff),
+            reads_working_tree,
+            resolved,
             ceilings: ceilings.to_path_buf(),
         }
     }
@@ -340,8 +568,8 @@ impl GitRepos {
 }
 
 impl Repos for GitRepos {
-    fn open(&self, folder: &Path, range_diff: &RangeDiff) -> Box<dyn Repo> {
-        Box::new(GitRepo::open(folder, range_diff, &self.ceilings))
+    fn open(&self, folder: &Path, comparison: &Comparison) -> Box<dyn Repo> {
+        Box::new(GitRepo::open(folder, comparison, &self.ceilings))
     }
 }
 
@@ -441,5 +669,34 @@ impl Repo for GitRepo {
                 Ok(interdiff::shown(rows, context))
             }
         }
+    }
+
+    fn marks(&self) -> Result<Marks, PortError> {
+        let resolved = self.resolved()?;
+        let older = match &resolved.older {
+            Some(older) => rev_list(&self.folder, &format!("{}..{}", older.from, older.tip))?,
+            None => Vec::new(),
+        };
+        Ok(match &resolved.chosen {
+            Some(chosen) => Marks {
+                newer: chosen.applied.clone(),
+                older,
+                skipped: chosen.skipped.clone(),
+                uncommitted: chosen.uncommitted,
+            },
+            None => Marks {
+                newer: rev_list(
+                    &self.folder,
+                    &format!(
+                        "{}..{}",
+                        resolved.from,
+                        resolved.tip.as_deref().unwrap_or(HEAD)
+                    ),
+                )?,
+                older,
+                skipped: Vec::new(),
+                uncommitted: resolved.tip.is_none(),
+            },
+        })
     }
 }

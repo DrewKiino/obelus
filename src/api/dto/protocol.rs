@@ -38,9 +38,13 @@ pub fn instructions() -> &'static str {
 fn comparison_schema() -> Value {
     json!({
         "type": "object",
-        "description": "Which changes count. mode onlyUncommitted: the work not committed yet. mode onlyUnpushed: every commit not pushed yet, and the work not committed. mode againstRebase: how the branch's own commits and uncommitted work differ from the commits pushed before a rebase, onto the branch given in onto (origin/HEAD when left out). mode rangeDiff: the commits from new.base to new.tip (the folder as it is now when tip is left out), and with old, how they differ from the commits from old.base to old.tip. Every commit name is a sha, branch, tag or git revision such as HEAD or @{upstream}, and it is looked up again on every redraw.",
+        "description": "Which changes count. mode onlyUncommitted: the work not committed yet. mode onlyUnpushed: every commit not pushed yet, and the work not committed. mode againstRebase: how the branch's own commits and uncommitted work differ from the commits pushed before a rebase, onto the branch given in onto (origin/HEAD when left out). mode rangeDiff: the commits from new.base to new.tip (the folder as it is now when tip is left out), and with old, how they differ from the commits from old.base to old.tip. mode againstBranch: what branch a has that branch b lacks, since the two split; leave a out for the folder as it is now. mode commits: what the commits in ids change together, applied in order onto the parent of the oldest one, with the uncommitted work on top when uncommitted is true; a commit that does not apply without the commits left out is skipped. Every commit name is a sha, branch, tag or git revision such as HEAD or @{upstream}, and it is looked up again on every redraw.",
         "properties": {
-            "mode": {"type": "string", "enum": ["onlyUncommitted", "onlyUnpushed", "againstRebase", "rangeDiff"]},
+            "mode": {"type": "string", "enum": ["onlyUncommitted", "onlyUnpushed", "againstRebase", "rangeDiff", "againstBranch", "commits"]},
+            "a": {"type": "string", "description": "againstBranch only: the branch whose changes show. Leave out for the folder as it is now."},
+            "b": {"type": "string", "description": "againstBranch only: the branch a is compared with."},
+            "ids": {"type": "array", "items": {"type": "string"}, "description": "commits only: the commits to show together."},
+            "uncommitted": {"type": "boolean", "description": "commits only: also show the work not committed yet."},
             "onto": {"type": "string", "description": "againstRebase only: the branch the rebase moved the work onto."},
             "old": {
                 "type": "object",

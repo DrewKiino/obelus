@@ -3,7 +3,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
-use uml::PortError;
+use uml::{Comparison, PortError};
 
 use crate::api::events::Events;
 use crate::domain::settings;
@@ -14,6 +14,7 @@ const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/obelus.css");
 const SCRIPT: &str = include_str!("../../page/obelus.js");
 const ALLOWED_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
+const HISTORY_PAGE: usize = 200;
 
 struct Request {
     method: String,
@@ -225,6 +226,52 @@ fn handle(page: &Page, stream: TcpStream) {
             };
             match page.watching.components(id) {
                 Ok(svg) => respond(stream, "200 OK", "image/svg+xml", svg.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
+        ("GET", "/api/history") => {
+            let Some(id) = request.parameter("id") else {
+                return refuse(stream, "400 Bad Request", "id is required");
+            };
+            let from = request
+                .parameter("from")
+                .and_then(|from| from.parse().ok())
+                .unwrap_or(0);
+            let count = request
+                .parameter("count")
+                .and_then(|count| count.parse().ok())
+                .unwrap_or(HISTORY_PAGE);
+            match page.watching.history(id, from, count) {
+                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
+        ("GET", "/api/marks") => {
+            let Some(id) = request.parameter("id") else {
+                return refuse(stream, "400 Bad Request", "id is required");
+            };
+            match page.watching.marks(id) {
+                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
+        ("POST", "/api/set_diff") => {
+            let (Some(id), Some(comparison)) = (
+                request.parameter("id"),
+                request
+                    .parameter("comparison")
+                    .and_then(|comparison| serde_json::from_str::<Comparison>(comparison).ok()),
+            ) else {
+                return refuse(
+                    stream,
+                    "400 Bad Request",
+                    "id and a comparison in JSON are required",
+                );
+            };
+            match page.watching.set_diff(id, &comparison).and_then(|started| {
+                serde_json::to_vec(&started).map_err(|error| PortError(error.to_string()))
+            }) {
+                Ok(body) => respond(stream, "200 OK", "application/json", &body),
                 Err(error) => refuse(stream, "409 Conflict", &error.0),
             }
         }

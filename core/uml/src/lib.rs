@@ -4,7 +4,8 @@ pub mod sequences;
 
 pub use graph::build;
 pub use ports::{
-    Call, Changes, CommitSeries, Comparison, Function, Highlighter, Language, Languages, Liveness,
-    Place, PlaceKind, Places, PortError, RangeDiff, Repo, Repos, Series, Store, WatchRecord,
+    Call, Changes, CommitSeries, Comparison, Function, Highlighter, Histories, Language, Languages,
+    Liveness, Logged, LoggedCommit, Marks, Place, PlaceKind, Places, PortError, RangeDiff, RefKind,
+    RefName, Repo, Repos, Series, Store, WatchRecord,
 };
 pub use sequences::Sequences;
