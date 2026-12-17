@@ -21,12 +21,13 @@ const wheelLineHeight = 16;
 const tabs = document.querySelector(".tabs");
 const list = document.querySelector(".files");
 const changeTree = document.querySelector(".change-tree");
-const changeTotals = document.querySelector(".change-totals");
+const changeCounts = document.querySelector(".change-counts");
+const treeSearch = document.querySelector(".tree-search");
 const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), folders: new Map(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), searchFolded: new Set(), search: "", folders: new Map(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -779,7 +780,7 @@ function folderRow(depth, name, key) {
   row.dataset.folder = key;
   const fold = document.createElement("span");
   fold.className = "tree-fold";
-  fold.textContent = shown.folded.has(key) ? "▸" : "▾";
+  fold.textContent = foldedNow().has(key) ? "▸" : "▾";
   const label = document.createElement("span");
   label.className = "tree-name";
   label.textContent = name;
@@ -822,7 +823,7 @@ function treeRows(folder, depth, prefix, rows) {
   for (const child of childFolders(folder, prefix)) {
     shown.folders.set(child.key, child.folder);
     rows.push(folderRow(depth, child.name, child.key));
-    if (!shown.folded.has(child.key)) treeRows(child.folder, depth + 1, child.key, rows);
+    if (!foldedNow().has(child.key)) treeRows(child.folder, depth + 1, child.key, rows);
   }
   const files = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
   for (const { name, file } of files) rows.push(fileRow(depth, name, file));
@@ -840,30 +841,62 @@ function renderTree(watch) {
     changeTree.replaceChildren();
     return;
   }
-  const root = treeOf(watch.changed);
+  const matching = watch.changed.filter((file) => nameMatches(file.path));
+  const root = treeOf(matching);
   const rootKey = `${watch.id}\n/`;
   shown.folders.set(rootKey, root);
   const rows = [folderRow(0, folderName(watch.folder), rootKey)];
-  if (!shown.folded.has(rootKey)) treeRows(root, 1, rootKey, rows);
+  if (!foldedNow().has(rootKey)) treeRows(root, 1, rootKey, rows);
+  if (!matching.length && shown.search) {
+    const empty = treeRow(1, "is-empty");
+    empty.textContent = "No file names match";
+    rows.push(empty);
+  }
   changeTree.replaceChildren(...rows);
 }
 
+function foldedNow() {
+  return shown.search ? shown.searchFolded : shown.folded;
+}
+
+function nameMatches(path) {
+  return !shown.search || path.slice(path.lastIndexOf("/") + 1).toLowerCase().includes(shown.search);
+}
+
+function searchFor(text) {
+  const search = text.trim().toLowerCase();
+  if (search === shown.search) return;
+  shown.search = search;
+  shown.searchFolded.clear();
+  renderTree(activeWatch());
+}
+
+treeSearch.addEventListener("input", () => searchFor(treeSearch.value));
+
+treeSearch.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  treeSearch.value = "";
+  searchFor("");
+});
+
 function renderTotals(watch) {
   if (!watch) {
-    changeTotals.replaceChildren();
+    changeCounts.replaceChildren();
     return;
   }
   const added = watch.changed.reduce((total, file) => total + file.added, 0);
   const removed = watch.changed.reduce((total, file) => total + file.removed, 0);
-  changeTotals.innerHTML = `<span class="tree-counts"><span class="tree-added">+${added}</span><span class="tree-removed">−${removed}</span></span>`;
+  changeCounts.innerHTML = `<span class="tree-counts"><span class="tree-added">+${added}</span><span class="tree-removed">−${removed}</span></span>`;
 }
 
 function foldWithin(key, fold) {
   const folder = shown.folders.get(key);
   if (!folder) return;
   for (const within of folderKeysWithin(folder, key)) {
-    if (fold) shown.folded.add(within);
-    else shown.folded.delete(within);
+    if (fold) foldedNow().add(within);
+    else foldedNow().delete(within);
   }
 }
 
@@ -871,10 +904,11 @@ changeTree.addEventListener("click", (event) => {
   const folder = event.target.closest(".tree-row.is-folder");
   if (folder) {
     const key = folder.dataset.folder;
-    const folding = !shown.folded.has(key);
+    const folded = foldedNow();
+    const folding = !folded.has(key);
     if (event.metaKey) foldWithin(key, folding);
-    else if (folding) shown.folded.add(key);
-    else shown.folded.delete(key);
+    else if (folding) folded.add(key);
+    else folded.delete(key);
     renderTree(activeWatch());
     return;
   }
