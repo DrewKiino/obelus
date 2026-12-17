@@ -23,14 +23,8 @@ fn stop_watching(watching: State<'_, Watching>, id: String) -> Result<(), String
 }
 
 #[tauri::command]
-fn drawing(
-    watching: State<'_, Watching>,
-    id: String,
-    file: Option<String>,
-) -> Result<String, String> {
-    watching
-        .drawing(&id, file.as_deref())
-        .map_err(|error| error.0)
+fn drawing(watching: State<'_, Watching>, id: String, file: String) -> Result<String, String> {
+    watching.drawing(&id, &file).map_err(|error| error.0)
 }
 
 #[tauri::command]

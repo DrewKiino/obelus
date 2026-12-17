@@ -9,19 +9,10 @@
 <body>
 <header class="title-bar" data-tauri-drag-region></header>
 <nav class="tabs"></nav>
-<nav class="file-tabs"></nav>
-<main class="canvas-viewport">
-  <div class="canvas-world"></div>
-  <div class="canvas-empty">
+<main class="files">
+  <div class="files-empty">
     <div class="empty-title">No watches</div>
     <div class="empty-hint">An agent starts one with start_watching.</div>
-  </div>
-  <div class="canvas-zoom">
-    <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
-    <button type="button" class="zoom-level" data-zoom="actual" aria-label="Zoom to 100%">100%</button>
-    <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
-    <span class="separator"></span>
-    <button type="button" data-zoom="fit" aria-label="Size to fit">Fit</button>
   </div>
 </main>
 <footer class="status-line"></footer>

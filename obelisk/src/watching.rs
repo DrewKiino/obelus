@@ -19,7 +19,20 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Built {
     sequences: Sequences,
     json: String,
-    svg: String,
+    drawn_files: Vec<String>,
+}
+
+fn drawn_files(sequences: &Sequences) -> Vec<String> {
+    sequences
+        .files
+        .iter()
+        .map(|file| file.path.clone())
+        .filter(|path| {
+            sequences.sequences.iter().any(|sequence| {
+                !sequence.events.is_empty() && sequence.files.iter().any(|file| file == path)
+            })
+        })
+        .collect()
 }
 
 #[derive(Default)]
@@ -108,7 +121,7 @@ fn build(
     let sequences = diff_core::build(repo, baseline, languages).map_err(|error| error.0)?;
     let json = serde_json::to_string_pretty(&sequences).map_err(|error| error.to_string())?;
     Ok(Arc::new(Built {
-        svg: diff_core::svg(&sequences, Fonts::Named),
+        drawn_files: drawn_files(&sequences),
         json,
         sequences,
     }))
@@ -307,7 +320,7 @@ impl Watching {
         }
     }
 
-    pub fn drawing(&self, id: &str, file: Option<&str>) -> Result<String, PortError> {
+    pub fn drawing(&self, id: &str, file: &str) -> Result<String, PortError> {
         let shared = locked(&self.inner.watches)
             .get(id)
             .map(|watch| watch.shared.clone())
@@ -318,10 +331,10 @@ impl Watching {
             Some(Err(error)) => return Err(PortError(error)),
             None => return Err(PortError(format!("watch {id} has no graph yet"))),
         };
-        Ok(match file {
-            None => built.svg.clone(),
-            Some(path) => diff_core::svg(&built.sequences.through_file(path), Fonts::Named),
-        })
+        Ok(diff_core::svg(
+            &built.sequences.through_file(file),
+            Fonts::Named,
+        ))
     }
 
     pub fn shown(&self) -> Vec<Shown> {
@@ -341,14 +354,7 @@ impl Watching {
                     drawn: matches!(latest, Some(Ok(_))),
                     files: latest
                         .and_then(Result::ok)
-                        .map(|built| {
-                            built
-                                .sequences
-                                .files
-                                .iter()
-                                .map(|file| file.path.clone())
-                                .collect()
-                        })
+                        .map(|built| built.drawn_files.clone())
                         .unwrap_or_default(),
                 }
             })
