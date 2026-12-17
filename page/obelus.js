@@ -306,9 +306,11 @@ function renderStatus(watch) {
 
 const reviewBar = document.querySelector(".review-bar");
 const largeDiffSize = 20000;
-const showing = {
-  diffs: localStorage.getItem("obelus.showDiffs") !== "false",
-  graphs: localStorage.getItem("obelus.showGraphs") !== "false"
+const showKinds = ["diffs", "graphs"];
+let showingKind = showKinds.includes(localStorage.getItem("obelus.show")) ? localStorage.getItem("obelus.show") : "diffs";
+const icons = {
+  maximize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>`,
+  arrowLeft: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`
 };
 const sectionOfElement = new WeakMap();
 
@@ -331,7 +333,7 @@ function fileHeader(file) {
   header.append(...fileNames(file));
   const actions = document.createElement("div");
   actions.className = "file-actions";
-  actions.innerHTML = `<button type="button" class="file-full" aria-label="Expand the graph" title="Expand the graph">⤢</button>`;
+  actions.innerHTML = `<button type="button" class="file-full" aria-label="Expand the graph" title="Expand the graph">${icons.maximize}</button>`;
   header.append(actions);
   return header;
 }
@@ -478,7 +480,7 @@ function renderDiff(section) {
 }
 
 async function loadDiff(section, watch) {
-  if (!watch || !showing.diffs || !section.near || section.diffVersion === watch.version) return;
+  if (!watch || showingKind !== "diffs" || !section.near || section.diffVersion === watch.version) return;
   const version = watch.version;
   section.diffVersion = version;
   try {
@@ -579,19 +581,18 @@ function renderSteps() {
 }
 
 function applyShowing() {
-  document.body.classList.toggle("hide-diffs", !showing.diffs);
-  document.body.classList.toggle("hide-graphs", !showing.graphs);
-  for (const toggle of reviewBar.querySelectorAll(".review-toggle")) {
-    toggle.setAttribute("aria-pressed", String(showing[toggle.dataset.show]));
+  document.body.classList.toggle("show-graphs", showingKind === "graphs");
+  for (const choice of reviewBar.querySelectorAll(".review-choice")) {
+    choice.setAttribute("aria-pressed", String(choice.dataset.show === showingKind));
   }
 }
 
 reviewBar.addEventListener("click", (event) => {
-  const toggle = event.target.closest(".review-toggle");
-  if (toggle) {
-    const kind = toggle.dataset.show;
-    showing[kind] = !showing[kind];
-    localStorage.setItem(kind === "diffs" ? "obelus.showDiffs" : "obelus.showGraphs", String(showing[kind]));
+  const choice = event.target.closest(".review-choice");
+  if (choice) {
+    if (choice.dataset.show === showingKind) return;
+    showingKind = choice.dataset.show;
+    localStorage.setItem("obelus.show", showingKind);
     applyShowing();
     const watch = activeWatch();
     for (const section of shown.sections.values()) loadDiff(section, watch);
@@ -637,7 +638,7 @@ stageClose.type = "button";
 stageClose.className = "full-close";
 stageClose.setAttribute("aria-label", "Back to the list");
 stageClose.title = "Back to the list";
-stageClose.textContent = "←";
+stageClose.innerHTML = icons.arrowLeft;
 const stageNames = document.createElement("div");
 stageNames.className = "full-names";
 stageBar.append(stageClose, stageNames);
