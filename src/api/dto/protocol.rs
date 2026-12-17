@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub const SERVER_NAME: &str = "obelus";
 pub const START_WATCHING: &str = "start_watching";
 pub const STOP_WATCHING: &str = "stop_watching";
-pub const SET_COMPARISON: &str = "set_comparison";
+pub const SET_DIFF: &str = "set_diff";
 pub const READ_GRAPH: &str = "read_graph";
 pub const LIST_WATCHES: &str = "list_watches";
 pub const DRAW: &str = "draw";
@@ -74,7 +74,7 @@ pub fn tools() -> Value {
             }
         },
         {
-            "name": SET_COMPARISON,
+            "name": SET_DIFF,
             "description": "Set which changes a watch counts, keeping its id.",
             "inputSchema": {
                 "type": "object",

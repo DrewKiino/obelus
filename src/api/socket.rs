@@ -5,8 +5,8 @@ use draw::Fonts;
 use serde_json::Value;
 
 use crate::api::dto::protocol::{
-    DRAW, LIST_WATCHES, READ_GRAPH, SET_COMPARISON, START_WATCHING, STOP_WATCHING, ToolCall,
-    ToolReply, decode, encode,
+    DRAW, LIST_WATCHES, READ_GRAPH, SET_DIFF, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply,
+    decode, encode,
 };
 use crate::service::watch_service::Watching;
 use uml::Comparison;
@@ -46,9 +46,9 @@ fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
                 .map_err(|error| error.0)?;
             serde_json::to_string_pretty(&started).map_err(|error| error.to_string())
         }
-        SET_COMPARISON => {
+        SET_DIFF => {
             let started = watching
-                .set_comparison(
+                .set_diff(
                     text_argument(arguments, "id")?,
                     &comparison_argument(arguments)?,
                 )

@@ -135,7 +135,7 @@ impl Store for SqliteStore {
         })
     }
 
-    fn set_comparison(&self, id: &str, comparison: &Comparison) -> Result<(), PortError> {
+    fn set_diff(&self, id: &str, comparison: &Comparison) -> Result<(), PortError> {
         let stored = stored(comparison)?;
         self.connection()
             .execute(

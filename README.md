@@ -78,7 +78,7 @@ Commit names such as `HEAD` and `@{upstream}` are looked up again on every redra
 |---|---|
 | `obelus serve [--port <port>]` | Runs the engine and prints the page's URL |
 | `obelus watch <folder> [<comparison>]` | Starts watching a git checkout |
-| `obelus compare <id> <comparison>` | Sets which changes a watch counts |
+| `obelus diff <id> <comparison>` | Sets which changes a watch counts |
 | `obelus watches` | Lists the watches and the page's URL |
 | `obelus read <id> [--file <path>]` | Prints a watch's graph as JSON |
 | `obelus draw <id> [--file <path>]` | Prints a watch's graph as SVG |
@@ -94,7 +94,7 @@ With `--file`, `read` and `draw` keep only the sequences that pass through that 
 
 - `start_watching`: watch a folder with a comparison.
 - `read_graph`: read the changed functions and their calls as JSON.
-- `set_comparison`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstRebase` (with an optional `onto`) or `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`).
+- `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstRebase` (with an optional `onto`) or `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`).
 - `stop_watching`: stop a watch.
 
 To add it to Claude Code:

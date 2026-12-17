@@ -219,7 +219,7 @@ impl Watching {
         Ok(started(record, repo.as_ref(), branch))
     }
 
-    pub fn set_comparison(&self, id: &str, comparison: &Comparison) -> Result<Started, PortError> {
+    pub fn set_diff(&self, id: &str, comparison: &Comparison) -> Result<Started, PortError> {
         let (record, _) = self.record_of(id)?;
         let record = WatchRecord {
             comparison: comparison.clone(),
@@ -231,7 +231,7 @@ impl Watching {
             Liveness::Live { branch } => branch,
         };
         repo.compared()?;
-        self.inner.ports.store.set_comparison(id, comparison)?;
+        self.inner.ports.store.set_diff(id, comparison)?;
         let replaced = locked(&self.inner.watches).shift_remove(id);
         drop(replaced);
         if let Err(error) = self.begin(record.clone(), repo.as_ref()) {

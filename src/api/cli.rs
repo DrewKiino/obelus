@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uml::{CommitSeries, Comparison, Languages, RangeDiff, Repo, Series};
 
 use crate::api::dto::protocol::{
-    DRAW, LIST_WATCHES, READ_GRAPH, SET_COMPARISON, START_WATCHING, STOP_WATCHING,
+    DRAW, LIST_WATCHES, READ_GRAPH, SET_DIFF, START_WATCHING, STOP_WATCHING,
 };
 use crate::api::{client, mcp};
 use crate::common::paths::Paths;
@@ -99,10 +99,10 @@ pub fn watch(paths: &Paths, folder: &str, comparison: &Comparison) -> Result<(),
     emit(&client::url(paths)?)
 }
 
-pub fn compare(paths: &Paths, id: &str, comparison: &Comparison) -> Result<(), String> {
+pub fn set_diff(paths: &Paths, id: &str, comparison: &Comparison) -> Result<(), String> {
     let started = parsed(&asked(
         paths,
-        SET_COMPARISON,
+        SET_DIFF,
         json!({"id": id, "comparison": comparison}),
     )?)?;
     emit(&started_line(&started))
@@ -156,7 +156,7 @@ pub fn unwatch(paths: &Paths, id: &str) -> Result<(), String> {
 const USAGE: &str = "usage:
   obelus serve [--port <port>]                 run the engine and print the page's URL
   obelus watch <folder> [<comparison>]         start watching a git checkout
-  obelus compare <id> <comparison>             set which changes a watch counts
+  obelus diff <id> <comparison>                set which changes a watch counts
   obelus watches                               list watches and the page's URL
   obelus read <id> [--file <path>]             print a watch's graph as JSON
   obelus draw <id> [--file <path>]             print a watch's graph as SVG
@@ -213,8 +213,8 @@ pub fn run(arguments: &[String]) -> Result<(), String> {
         ["watch", folder, comparison @ ..] => {
             watch(&Paths::from_home()?, folder, &comparison_of(comparison)?)
         }
-        ["compare", id, comparison @ ..] if !comparison.is_empty() => {
-            compare(&Paths::from_home()?, id, &comparison_of(comparison)?)
+        ["diff", id, comparison @ ..] if !comparison.is_empty() => {
+            set_diff(&Paths::from_home()?, id, &comparison_of(comparison)?)
         }
         ["watches"] => watches(&Paths::from_home()?),
         ["read", id] => read(&Paths::from_home()?, id, None),

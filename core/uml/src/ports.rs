@@ -197,7 +197,7 @@ pub struct WatchRecord {
 pub trait Store: Send + Sync {
     fn watches(&self) -> Result<Vec<WatchRecord>, PortError>;
     fn add(&self, folder: &str, comparison: &Comparison) -> Result<WatchRecord, PortError>;
-    fn set_comparison(&self, id: &str, comparison: &Comparison) -> Result<(), PortError>;
+    fn set_diff(&self, id: &str, comparison: &Comparison) -> Result<(), PortError>;
     fn remove(&self, id: &str) -> Result<(), PortError>;
 }
 
