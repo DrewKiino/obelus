@@ -112,9 +112,9 @@ body.is-empty .files-empty { display: flex; }
 .graph-picture svg { display: block; width: 100%; height: auto; }
 .full-view { position: absolute; top: var(--review-bar-height); right: 0; bottom: 0; left: 0; z-index: 10; display: flex; flex-direction: column; background: var(--canvas); }
 .full-view[hidden] { display: none; }
-.full-bar { flex: none; box-sizing: border-box; height: var(--file-header-height); display: flex; align-items: center; gap: 8px; padding: 0 var(--strip-inset); background: var(--chrome); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.full-bar { flex: none; box-sizing: border-box; height: var(--file-header-height); display: flex; align-items: center; gap: 8px; padding: 0 var(--strip-inset) 0 14px; background: var(--chrome); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .full-names { min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
-.full-close { flex: none; }
+.full-close { flex: none; margin-left: auto; }
 body.is-expanded .review-steps, body.is-expanded .review-choices { visibility: hidden; }
 .full-view .graph-tabs { position: static; flex: none; }
 .full-view .canvas-viewport { flex: 1 1 0; min-height: 0; }

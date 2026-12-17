@@ -311,7 +311,7 @@ const showKinds = ["diffs", "graphs"];
 let showingKind = showKinds.includes(localStorage.getItem("obelus.show")) ? localStorage.getItem("obelus.show") : "diffs";
 const icons = {
   maximize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>`,
-  arrowLeft: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`
+  minimize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg>`
 };
 const sectionOfElement = new WeakMap();
 
@@ -637,12 +637,12 @@ stageBar.className = "full-bar";
 const stageClose = document.createElement("button");
 stageClose.type = "button";
 stageClose.className = "full-close";
-stageClose.setAttribute("aria-label", "Back to the list");
-stageClose.title = "Back to the list";
-stageClose.innerHTML = icons.arrowLeft;
+stageClose.setAttribute("aria-label", "Collapse the graph");
+stageClose.title = "Collapse the graph";
+stageClose.innerHTML = icons.minimize;
 const stageNames = document.createElement("div");
 stageNames.className = "full-names";
-stageBar.append(stageClose, stageNames);
+stageBar.append(stageNames, stageClose);
 const stageTabs = document.createElement("nav");
 stageTabs.className = "graph-tabs";
 stage.append(stageBar, stageTabs);
