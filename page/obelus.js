@@ -21,10 +21,12 @@ const wheelLineHeight = 16;
 const tabs = document.querySelector(".tabs");
 const list = document.querySelector(".files");
 const changeTree = document.querySelector(".change-tree");
+const changeTotals = document.querySelector(".change-totals");
+const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), folders: new Map(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -329,7 +331,7 @@ function fileHeader(file) {
   header.append(...fileNames(file));
   const actions = document.createElement("div");
   actions.className = "file-actions";
-  actions.innerHTML = `<button type="button" class="file-full" aria-label="Full screen">⤢</button>`;
+  actions.innerHTML = `<button type="button" class="file-full" aria-label="Expand the graph" title="Expand the graph">⤢</button>`;
   header.append(actions);
   return header;
 }
@@ -598,7 +600,7 @@ reviewBar.addEventListener("click", (event) => {
     return;
   }
   const step = event.target.closest(".review-step");
-  if (!step) return;
+  if (!step || shown.full) return;
   const sections = shownSections();
   const index = currentSectionIndex(sections);
   if (index < 0) return;
@@ -630,19 +632,20 @@ stage.className = "full-view";
 stage.hidden = true;
 const stageBar = document.createElement("header");
 stageBar.className = "full-bar";
-const stageNames = document.createElement("div");
-stageNames.className = "full-names";
 const stageClose = document.createElement("button");
 stageClose.type = "button";
 stageClose.className = "full-close";
-stageClose.setAttribute("aria-label", "Leave full screen");
-stageClose.textContent = "×";
-stageBar.append(stageNames, stageClose);
+stageClose.setAttribute("aria-label", "Back to the list");
+stageClose.title = "Back to the list";
+stageClose.textContent = "←";
+const stageNames = document.createElement("div");
+stageNames.className = "full-names";
+stageBar.append(stageClose, stageNames);
 const stageTabs = document.createElement("nav");
 stageTabs.className = "graph-tabs";
 stage.append(stageBar, stageTabs);
 const stageCanvas = createCanvas(stage);
-document.body.append(stage);
+review.append(stage);
 
 async function showFullGraph(watch) {
   const full = shown.full;
@@ -672,7 +675,7 @@ function openFull(path) {
   shown.full = { watchId: watch.id, file: path, graphs: section.graphs, sequence: null, version: -1 };
   stageNames.replaceChildren(...fileNames(path));
   stage.hidden = false;
-  stage.requestFullscreen?.().catch(() => {});
+  document.body.classList.add("is-expanded");
   showFullGraph(watch);
 }
 
@@ -689,7 +692,7 @@ function closeFull() {
   shown.full = null;
   stageCanvas.key = "";
   stage.hidden = true;
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  document.body.classList.remove("is-expanded");
   const section = shown.sections.get(file);
   if (section) showGraph(section, activeWatch());
 }
@@ -715,10 +718,6 @@ stageTabs.addEventListener("click", (event) => {
   if (!tab || !full || !watch || tab.dataset.sequence === full.sequence) return;
   shown.chosen.set(chosenKey(full.watchId, full.file), tab.dataset.sequence);
   showFullGraph(watch);
-});
-
-document.addEventListener("fullscreenchange", () => {
-  if (!document.fullscreenElement) closeFull();
 });
 
 function keyAction(event, canvas) {
@@ -805,13 +804,24 @@ function fileRow(depth, name, file) {
   return row;
 }
 
+function childFolders(folder, prefix) {
+  return [...folder.folders.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, child]) => {
+      const shownFolder = compacted(name, child);
+      return { name: shownFolder.name, folder: shownFolder.folder, key: `${prefix}${shownFolder.name}/` };
+    });
+}
+
+function folderKeysWithin(folder, key) {
+  return [key, ...childFolders(folder, key).flatMap((child) => folderKeysWithin(child.folder, child.key))];
+}
+
 function treeRows(folder, depth, prefix, rows) {
-  const folders = [...folder.folders.entries()].sort(([left], [right]) => left.localeCompare(right));
-  for (const [name, child] of folders) {
-    const shownFolder = compacted(name, child);
-    const key = `${prefix}${shownFolder.name}/`;
-    rows.push(folderRow(depth, shownFolder.name, key));
-    if (!shown.folded.has(key)) treeRows(shownFolder.folder, depth + 1, key, rows);
+  for (const child of childFolders(folder, prefix)) {
+    shown.folders.set(child.key, child.folder);
+    rows.push(folderRow(depth, child.name, child.key));
+    if (!shown.folded.has(child.key)) treeRows(child.folder, depth + 1, child.key, rows);
   }
   const files = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
   for (const { name, file } of files) rows.push(fileRow(depth, name, file));
@@ -823,19 +833,47 @@ function renderTree(watch) {
     shown.treeId = watch?.id ?? null;
     changeTree.scrollTop = 0;
   }
+  renderTotals(watch);
+  shown.folders.clear();
   if (!watch) {
     changeTree.replaceChildren();
     return;
   }
-  changeTree.replaceChildren(...treeRows(treeOf(watch.changed), 0, `${watch.id}\n`, []));
+  const root = treeOf(watch.changed);
+  const rootKey = `${watch.id}\n/`;
+  shown.folders.set(rootKey, root);
+  const rows = [folderRow(0, folderName(watch.folder), rootKey)];
+  if (!shown.folded.has(rootKey)) treeRows(root, 1, rootKey, rows);
+  changeTree.replaceChildren(...rows);
+}
+
+function renderTotals(watch) {
+  if (!watch) {
+    changeTotals.replaceChildren();
+    return;
+  }
+  const added = watch.changed.reduce((total, file) => total + file.added, 0);
+  const removed = watch.changed.reduce((total, file) => total + file.removed, 0);
+  changeTotals.innerHTML = `<span class="tree-counts"><span class="tree-added">+${added}</span><span class="tree-removed">−${removed}</span></span>`;
+}
+
+function foldWithin(key, fold) {
+  const folder = shown.folders.get(key);
+  if (!folder) return;
+  for (const within of folderKeysWithin(folder, key)) {
+    if (fold) shown.folded.add(within);
+    else shown.folded.delete(within);
+  }
 }
 
 changeTree.addEventListener("click", (event) => {
   const folder = event.target.closest(".tree-row.is-folder");
   if (folder) {
     const key = folder.dataset.folder;
-    if (shown.folded.has(key)) shown.folded.delete(key);
-    else shown.folded.add(key);
+    const folding = !shown.folded.has(key);
+    if (event.metaKey) foldWithin(key, folding);
+    else if (folding) shown.folded.add(key);
+    else shown.folded.delete(key);
     renderTree(activeWatch());
     return;
   }
