@@ -74,10 +74,11 @@ With `--file`, `read` and `draw` keep only the sequences that pass through that 
 
 ## Use with an agent
 
-`obelus mcp` is an MCP server. It gives an agent three tools:
+`obelus mcp` is an MCP server. It gives an agent four tools:
 
 - `start_watching`: watch a folder from a baseline commit.
 - `read_graph`: read the changed functions and their calls as JSON.
+- `set_range`: set the two commits a watch compares. With neither one set, the watch compares the last pushed commit with all the work not pushed yet.
 - `stop_watching`: stop a watch.
 
 To add it to Claude Code:
