@@ -143,7 +143,6 @@ body.show-graphs .minimap, body.is-empty .minimap { display: none; }
 .diff-row.added .diff-mark { background: var(--added-mark); }
 .diff-row.removed .diff-mark { background: var(--removed-mark); }
 .diff-note { margin: 0; padding: 10px 14px; color: var(--subtle); }
-.diff-show-large { margin: 10px 14px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); }
 .file-not-read:empty { display: none; }
 body.show-graphs .file-diff { display: none; }
 body:not(.show-graphs) .file-graph, body:not(.show-graphs) .file-full { display: none; }
@@ -160,6 +159,12 @@ body.is-empty .files-empty { display: flex; }
 .file-name { font-weight: 600; }
 .file-folder { color: var(--subtle); font-size: 11px; }
 .file-actions { flex: none; margin-left: auto; display: flex; gap: 2px; }
+.file-section.is-folded > :not(.file-header) { display: none; }
+.file-fold { flex: none; width: 20px; height: 20px; margin-left: -6px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 5px; background: none; color: var(--subtle); }
+.file-fold:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
+.file-fold svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.file-section:not(.is-folded) .file-fold svg { transform: rotate(90deg); }
+.file-section:not(.is-large) .file-fold { display: none; }
 .file-full, .full-close { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 5px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
 .file-full:hover, .full-close:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
 .graph-tabs { position: sticky; top: var(--file-header-height); z-index: 2; box-sizing: border-box; height: var(--graph-tabs-height); display: flex; align-items: center; gap: 4px; padding: 0 var(--strip-inset) 0 10px; overflow-x: auto; scrollbar-width: none; background: var(--canvas); border-bottom: 1px solid var(--border); }

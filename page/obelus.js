@@ -306,11 +306,12 @@ function renderStatus(watch) {
 }
 
 const reviewBar = document.querySelector(".review-bar");
-const largeDiffSize = 20000;
+const largeDiffLines = 500;
 const showKinds = ["diffs", "graphs"];
 let showingKind = showKinds.includes(localStorage.getItem("obelus.show")) ? localStorage.getItem("obelus.show") : "diffs";
 const icons = {
   maximize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>`,
+  chevron: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`,
   minimize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg>`
 };
 const mapButton = reviewBar.querySelector(".review-map");
@@ -333,7 +334,11 @@ function fileHeader(file) {
   const header = document.createElement("header");
   header.className = "file-header";
   header.title = file;
-  header.append(...fileNames(file));
+  const fold = document.createElement("button");
+  fold.type = "button";
+  fold.className = "file-fold";
+  fold.innerHTML = icons.chevron;
+  header.append(fold, ...fileNames(file));
   const actions = document.createElement("div");
   actions.className = "file-actions";
   actions.innerHTML = `<button type="button" class="file-full" aria-label="Expand the graph" title="Expand the graph">${icons.maximize}</button>`;
@@ -378,7 +383,7 @@ function createSection(watchId, file) {
   note.className = "file-not-read";
   graphBox.append(graphTabs, picture, note);
   element.append(fileHeader(file), diffBox, graphBox);
-  const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, renderedDiff: null, largeShown: false, near: false };
+  const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, renderedDiff: null, large: false, open: false, near: false };
   sectionOfElement.set(element, section);
   nearObserver.observe(element);
   sectionResize.observe(element);
@@ -464,9 +469,31 @@ function diffNote(text) {
   return note;
 }
 
+function isFolded(section) {
+  return section.large && !section.open;
+}
+
+function showFolding(section) {
+  const folded = isFolded(section);
+  section.element.classList.toggle("is-large", section.large);
+  section.element.classList.toggle("is-folded", folded);
+  const fold = section.element.querySelector(".file-fold");
+  const label = folded ? "Show the diff" : "Hide the diff";
+  fold.setAttribute("aria-expanded", String(!folded));
+  fold.setAttribute("aria-label", label);
+  fold.title = label;
+}
+
+function setOpen(section, open) {
+  section.open = open;
+  showFolding(section);
+  renderDiff(section);
+  renderSteps();
+}
+
 function diffHasTable(section) {
   const diff = section.diff;
-  return Boolean(diff && !diff.binary && diff.hunks.length && (diff.size <= largeDiffSize || section.largeShown));
+  return Boolean(diff && !diff.binary && diff.hunks.length && !isFolded(section));
 }
 
 function diffTableHeight(diff) {
@@ -498,17 +525,8 @@ function renderDiff(section) {
     section.diffBox.replaceChildren(diffNote("No text changes"));
     return;
   }
-  if (diff.size > largeDiffSize && !section.largeShown) {
-    const rows = diff.hunks.reduce((total, hunk) => total + hunk.rows.length, 0);
-    const show = document.createElement("button");
-    show.type = "button";
-    show.className = "diff-show-large";
-    show.textContent = `Show this large diff (${rows} lines)`;
-    show.addEventListener("click", () => {
-      section.largeShown = true;
-      renderDiff(section);
-    });
-    section.diffBox.replaceChildren(show);
+  if (isFolded(section)) {
+    section.diffBox.replaceChildren();
     return;
   }
   const table = document.createElement("div");
@@ -602,6 +620,8 @@ async function drawFiles(watch, ticket) {
       shown.sections.set(file.path, section);
     }
     section.graphs = graphsOf.get(file.path) ?? [];
+    section.large = file.added + file.removed > largeDiffLines;
+    showFolding(section);
     section.element.classList.toggle("has-graph", section.graphs.length > 0);
     section.element.classList.toggle("is-not-read", Boolean(file.not_read));
     section.note.textContent = file.not_read ? `Calls not read: ${file.not_read}` : "";
@@ -973,7 +993,7 @@ function showFound(step) {
   const section = shown.sections.get(match.path);
   if (!section) return;
   closeFileView();
-  if (!diffHasTable(section)) section.largeShown = true;
+  if (isFolded(section)) setOpen(section, true);
   if (section.renderedDiff !== section.diff) renderDiff(section);
   const cell = section.codeCells?.[match.line];
   if (cell) list.scrollTop = cell.offsetTop - list.clientHeight * findScrollFraction;
@@ -1013,6 +1033,12 @@ minimap.addEventListener("mousemove", (event) => {
 });
 
 list.addEventListener("click", (event) => {
+  const fold = event.target.closest(".file-fold");
+  if (fold) {
+    const section = sectionOfElement.get(fold.closest(".file-section"));
+    if (section) setOpen(section, isFolded(section));
+    return;
+  }
   const full = event.target.closest(".file-full");
   if (full) {
     openFull(full.closest(".file-section").dataset.path);
@@ -1619,7 +1645,7 @@ async function goTo(place) {
   const found = lineInList(place);
   if (found) {
     closeFileView();
-    if (!diffHasTable(found.section)) found.section.largeShown = true;
+    if (isFolded(found.section)) setOpen(found.section, true);
     if (found.section.renderedDiff !== found.section.diff) renderDiff(found.section);
     const cell = found.section.codeCells?.[found.index];
     if (!cell) return;
