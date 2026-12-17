@@ -4,7 +4,7 @@ pub(super) const NOTE_BACKGROUND: &str = "#FFFFFF";
 const MUTE: &str = "#5D646C";
 const BRAND: &str = "#E3722D";
 const NEW: &str = "#197037";
-const CHANGED: &str = "#B45309";
+const CHANGED: &str = "#7C3AED";
 const MOVED: &str = "#48687D";
 const REMOVED: &str = "#D2291F";
 
@@ -17,13 +17,13 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".bx text{font-size:12.5px;font-weight:600;fill:#11171D;text-anchor:middle}",
     ".bx text.m{font-size:11.5px;font-weight:400;fill:#5D646C}",
     ".bx.new rect{fill:#F6FBF8;stroke:#197037}",
-    ".bx.chg rect{fill:#FFFCF7;stroke:#B45309}",
+    ".bx.chg rect{fill:#FAF8FF;stroke:#7C3AED}",
     ".bx.mov rect{fill:#DFECF4;stroke:#48687D}",
     ".bx.del rect{fill:none;stroke:#D2291F}",
     ".bx.same rect{fill:#EEF0F3;stroke:#E1E3E6}",
     ".bx.out rect{fill:none;stroke:#5D646C;stroke-dasharray:4 3}",
     ".bx.key rect{stroke:#11171D;stroke-width:2.4}",
-    ".bx.new rect.tn{fill:#197037}.bx.chg rect.tn{fill:#B45309}.bx.mov rect.tn{fill:#48687D}",
+    ".bx.new rect.tn{fill:#197037}.bx.chg rect.tn{fill:#7C3AED}.bx.mov rect.tn{fill:#48687D}",
     ".bx.del rect.tn{fill:#D2291F}.bx.same rect.tn{fill:#5D646C}.bx.out rect.tn{fill:none}",
     ".ar{stroke:#5D646C;stroke-width:1.3;fill:none}",
     ".ar.dash{stroke-dasharray:5 4}",
@@ -38,11 +38,11 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".lt{font-size:12.5px;font-weight:700;fill:#11171D}",
     ".bl{font-size:12px;fill:#11171D}",
     ".sm{stroke-width:1.6;fill:none}",
-    ".sm.new{stroke:#197037}.sm.chg{stroke:#B45309}.sm.mov{stroke:#48687D}",
+    ".sm.new{stroke:#197037}.sm.chg{stroke:#7C3AED}.sm.mov{stroke:#48687D}",
     ".sm.del{stroke:#D2291F;stroke-dasharray:2 3}.sm.same,.sm.out{stroke:#5D646C}",
     ".sm.ret{stroke-dasharray:6 4}",
     ".sl{font-size:12px;paint-order:stroke;stroke:#FFFFFF;stroke-width:5px;stroke-linejoin:round}",
-    ".sl.new{fill:#197037}.sl.chg{fill:#B45309}.sl.mov{fill:#48687D}.sl.del{fill:#D2291F}",
+    ".sl.new{fill:#197037}.sl.chg{fill:#7C3AED}.sl.mov{fill:#48687D}.sl.del{fill:#D2291F}",
     ".strike{stroke:#D2291F;stroke-width:1.4}.sl.same,.sl.out{fill:#11171D}",
     ".sl.key{font-weight:700}",
     ".sr{font-size:11px;fill:#4371C8;paint-order:stroke;stroke:#FFFFFF;stroke-width:5px;stroke-linejoin:round}",
@@ -60,7 +60,7 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".fc{fill:#EEF0F3;stroke:#E1E3E6;stroke-width:1.2}.fc.s1{fill:#FFF6F2;stroke:#E3722D}.fc.s4{stroke:#3B424A}",
     ".cp rect{stroke-width:1}.cp text{font-size:12px}",
     ".cp.new rect{fill:#F6FBF8;stroke:#197037}.cp.new text{fill:#197037}",
-    ".cp.chg rect{fill:#FFFCF7;stroke:#B45309}.cp.chg text{fill:#B45309}",
+    ".cp.chg rect{fill:#FAF8FF;stroke:#7C3AED}.cp.chg text{fill:#7C3AED}",
     ".cp.mov rect{fill:#DFECF4;stroke:#48687D}.cp.mov text{fill:#48687D}",
     ".cp.del rect{fill:none;stroke:#D2291F}.cp.del text{fill:#D2291F}",
     ".cp.same rect{fill:#EEF0F3;stroke:#E1E3E6}.cp.same text{fill:#5D646C}",
