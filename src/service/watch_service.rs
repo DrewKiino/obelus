@@ -3,7 +3,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, Weak};
 
 use diff_core::{
-    Changes, Fonts, Language, Languages, Liveness, PortError, Repo, Repos, Store, WatchRecord,
+    Changes, Fonts, Highlighter, Language, Languages, Liveness, PortError, Repo, Repos, Store,
+    WatchRecord,
 };
 use indexmap::IndexMap;
 
@@ -19,6 +20,7 @@ pub struct Ports {
     pub repos: Box<dyn Repos>,
     pub languages: Box<dyn Languages>,
     pub changes: Box<dyn Changes>,
+    pub highlighter: Box<dyn Highlighter>,
 }
 
 struct Inner {
@@ -278,8 +280,18 @@ impl Watching {
         };
         let repo = self.inner.ports.repos.open(Path::new(&folder), &baseline);
         let patch = repo.patch(file, diff_core::review::REVIEW_CONTEXT_LINES)?;
-        serde_json::to_string(&diff_core::review::file_diff(&patch))
-            .map_err(|error| PortError(error.to_string()))
+        let mut diff = diff_core::review::file_diff(&patch);
+        let tokens_of = |lines: Option<Vec<String>>| {
+            lines
+                .map(|lines| self.inner.ports.highlighter.tokens(file, &lines.join("\n")))
+                .unwrap_or_default()
+        };
+        diff_core::review::paint(
+            &mut diff,
+            &tokens_of(repo.baseline_lines(file)?),
+            &tokens_of(repo.folder_lines(file)?),
+        );
+        serde_json::to_string(&diff).map_err(|error| PortError(error.to_string()))
     }
 
     fn record_of(&self, id: &str) -> Result<(WatchRecord, SharedLanguages), PortError> {
@@ -324,8 +336,14 @@ impl Watching {
         let lines = repo
             .folder_lines(file)?
             .ok_or_else(|| PortError(format!("{file} could not be read as text")))?;
-        serde_json::to_string(&serde_json::json!({ "lines": lines }))
+        let tokens = self.inner.ports.highlighter.tokens(file, &lines.join("\n"));
+        serde_json::to_string(&serde_json::json!({ "lines": lines, "tokens": tokens }))
             .map_err(|error| PortError(error.to_string()))
+    }
+
+    pub fn map(&self, id: &str) -> Result<String, PortError> {
+        let built = self.latest(id)?;
+        Ok(diff_core::map_svg(&built.sequences, Fonts::Named))
     }
 
     pub fn drawing(&self, id: &str, sequence: &str) -> Result<String, PortError> {

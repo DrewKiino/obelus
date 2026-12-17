@@ -8,13 +8,17 @@ pub mod sequences;
 pub use draw::{Fonts, font_faces_css};
 pub use graph::build;
 pub use ports::{
-    Call, Changes, Function, Language, Languages, Liveness, Place, PlaceKind, Places, PortError,
-    Repo, Repos, Store, WatchRecord,
+    Call, Changes, Function, Highlighter, Language, Languages, Liveness, Place, PlaceKind, Places,
+    PortError, Repo, Repos, Store, WatchRecord,
 };
 pub use sequences::Sequences;
 
 pub fn svg(sequences: &Sequences, fonts: Fonts) -> String {
     draw::svg(sequences, fonts)
+}
+
+pub fn map_svg(sequences: &Sequences, fonts: Fonts) -> String {
+    draw::map_svg(sequences, fonts)
 }
 
 pub fn problems(sequences: &Sequences) -> Vec<String> {

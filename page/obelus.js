@@ -400,28 +400,41 @@ async function showGraph(section, watch) {
   section.version = watch.version;
 }
 
-function diffCode(row) {
+function paintedCode(text, marks, tokens, className) {
   const code = document.createElement("span");
-  code.className = "diff-code";
-  if (!row.marks.length) {
-    code.textContent = row.text;
+  code.className = className;
+  if (!marks.length && !tokens.length) {
+    code.textContent = text;
     return code;
   }
-  const characters = Array.from(row.text);
-  let at = 0;
-  for (const [start, end] of row.marks) {
-    if (start > at) code.append(characters.slice(at, start).join(""));
-    const mark = document.createElement("span");
-    mark.className = "diff-mark";
-    mark.textContent = characters.slice(start, end).join("");
-    code.append(mark);
-    at = end;
+  const characters = Array.from(text);
+  const cuts = new Set([0, characters.length]);
+  for (const [start, end] of [...marks, ...tokens]) {
+    cuts.add(Math.min(start, characters.length));
+    cuts.add(Math.min(end, characters.length));
   }
-  if (at < characters.length) code.append(characters.slice(at).join(""));
+  const points = [...cuts].sort((left, right) => left - right);
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index];
+    const end = points[index + 1];
+    const piece = characters.slice(start, end).join("");
+    const token = tokens.find(([from, to]) => from <= start && end <= to);
+    const marked = marks.some(([from, to]) => from <= start && end <= to);
+    if (!token && !marked) {
+      code.append(piece);
+      continue;
+    }
+    const span = document.createElement("span");
+    span.className = [marked ? "diff-mark" : "", token ? `token-${token[2]}` : ""].filter(Boolean).join(" ");
+    span.textContent = piece;
+    code.append(span);
+  }
   return code;
 }
 
-const diffSigns = { context: " ", added: "+", removed: "−", note: "" };
+function diffCode(row) {
+  return paintedCode(row.text, row.marks, row.tokens ?? [], "diff-code");
+}
 
 function diffRow(row) {
   const element = document.createElement("div");
@@ -668,6 +681,7 @@ const minimapScale = minimapLineHeight / diffLineHeight;
 const minimapCharWidth = 0.75;
 const minimapInset = 4;
 const minimapTabWidth = 4;
+const tokenKinds = ["keyword", "string", "comment", "type", "function", "constant", "property", "attribute", "tag"];
 let minimapFrame = 0;
 let minimapOffset = 0;
 let minimapDrag = null;
@@ -688,6 +702,7 @@ function minimapColors() {
   const color = (name) => style.getPropertyValue(name).trim();
   return {
     page: color("--raised"), edge: color("--border"), ink: color("--text"), subtle: color("--subtle"),
+    tokens: Object.fromEntries(tokenKinds.map((kind) => [kind, color(`--token-${kind}`)])),
     hunk: color("--hunk-row"), found: color("--find-minimap"), addedRow: color("--added-row"), removedRow: color("--removed-row"), addedMark: color("--added-mark"), removedMark: color("--removed-mark")
   };
 }
@@ -702,21 +717,35 @@ function minimapGeometry() {
   return { strip, slider, offset, farthest, overflow };
 }
 
-function columnsOf(text) {
-  const runs = [];
+function drawMinimapCode(context, text, tokens, y, width, colors, fallback) {
   let column = 0;
-  let start = -1;
-  for (const character of text) {
-    const blank = character === " " || character === "\t";
-    if (blank && start >= 0) {
-      runs.push([start, column]);
-      start = -1;
+  let index = 0;
+  let next = 0;
+  let runStart = -1;
+  let runColor = null;
+  const flush = (end) => {
+    if (runStart < 0) return;
+    const x = minimapInset + runStart * minimapCharWidth;
+    if (x <= width - minimapInset) {
+      context.fillStyle = runColor;
+      context.fillRect(x, y + 0.5, Math.min(width - minimapInset - x, (end - runStart) * minimapCharWidth), minimapLineHeight - 1);
     }
-    if (!blank && start < 0) start = column;
+    runStart = -1;
+  };
+  for (const character of text) {
+    while (next < tokens.length && tokens[next][1] <= index) next += 1;
+    const token = next < tokens.length && tokens[next][0] <= index ? tokens[next] : null;
+    const color = token ? colors.tokens[token[2]] || fallback : fallback;
+    const blank = character === " " || character === "\t";
+    if (blank || color !== runColor) flush(column);
+    if (!blank && runStart < 0) {
+      runStart = column;
+      runColor = color;
+    }
     column += character === "\t" ? minimapTabWidth : 1;
+    index += 1;
   }
-  if (start >= 0) runs.push([start, column]);
-  return runs;
+  flush(column);
 }
 
 function drawMinimapRow(context, row, y, width, colors) {
@@ -730,12 +759,7 @@ function drawMinimapRow(context, row, y, width, colors) {
     context.fillStyle = markColor;
     for (const [start, end] of row.marks) context.fillRect(minimapInset + start * minimapCharWidth, y, Math.max(minimapCharWidth, (end - start) * minimapCharWidth), minimapLineHeight);
   }
-  context.fillStyle = row.kind === "note" ? colors.subtle : colors.ink;
-  for (const [start, end] of columnsOf(row.text)) {
-    const x = minimapInset + start * minimapCharWidth;
-    if (x > width - minimapInset) break;
-    context.fillRect(x, y + 0.5, Math.min(width - minimapInset - x, (end - start) * minimapCharWidth), minimapLineHeight - 1);
-  }
+  drawMinimapCode(context, row.text, row.tokens ?? [], y, width, colors, row.kind === "note" ? colors.subtle : colors.ink);
 }
 
 function drawMinimap() {
@@ -1587,7 +1611,7 @@ async function openFileView(path) {
   if (!watch) return;
   if (!fileView.element) buildFileView();
   if (!(fileView.open && fileView.path === path)) {
-    const { lines } = await (await api(`api/file?${query({ id: watch.id, file: path })}`)).json();
+    const { lines, tokens } = await (await api(`api/file?${query({ id: watch.id, file: path })}`)).json();
     fileView.names.replaceChildren(...fileNames(path));
     fileView.body.replaceChildren(...lines.map((text, index) => {
       const row = document.createElement("div");
@@ -1595,9 +1619,7 @@ async function openFileView(path) {
       const number = document.createElement("span");
       number.className = "diff-number";
       number.textContent = String(index + 1);
-      const code = document.createElement("span");
-      code.className = "file-code";
-      code.textContent = text;
+      const code = paintedCode(text, [], tokens[index] ?? [], "file-code");
       codeLines.set(code, { path, line: index + 1, row });
       row.append(number, code);
       return row;

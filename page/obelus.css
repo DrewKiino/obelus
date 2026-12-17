@@ -25,6 +25,15 @@
   --removed-mark: #f5c2be;
   --hunk-row: #eef1f6;
   --minimap-width: 72px;
+  --token-keyword: #cf222e;
+  --token-string: #0a3069;
+  --token-comment: #6e7781;
+  --token-type: #953800;
+  --token-function: #8250df;
+  --token-constant: #0550ae;
+  --token-property: #0550ae;
+  --token-attribute: #116329;
+  --token-tag: #116329;
   --find-match: #ffe27a;
   --landed: rgba(45, 91, 215, 0.16);
   --find-current: #ffab4a;
@@ -122,6 +131,15 @@ body.show-graphs .minimap, body.is-empty .minimap { display: none; }
 .diff-number { min-width: 32px; padding: 0 8px; text-align: right; color: var(--subtle); -webkit-user-select: none; user-select: none; }
 .diff-sign { width: 14px; padding-right: 4px; color: var(--subtle); -webkit-user-select: none; user-select: none; }
 .diff-code { padding-right: 16px; }
+.token-keyword { color: var(--token-keyword); }
+.token-string { color: var(--token-string); }
+.token-comment { color: var(--token-comment); font-style: italic; }
+.token-type { color: var(--token-type); }
+.token-function { color: var(--token-function); }
+.token-constant { color: var(--token-constant); }
+.token-property { color: var(--token-property); }
+.token-attribute { color: var(--token-attribute); }
+.token-tag { color: var(--token-tag); }
 .diff-row.added .diff-mark { background: var(--added-mark); }
 .diff-row.removed .diff-mark { background: var(--removed-mark); }
 .diff-note { margin: 0; padding: 10px 14px; color: var(--subtle); }

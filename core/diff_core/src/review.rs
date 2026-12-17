@@ -21,6 +21,11 @@ pub enum RowKind {
     Note,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Token(pub u32, pub u32, pub String);
+
+pub type LineTokens = Vec<Vec<Token>>;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub kind: RowKind,
@@ -28,6 +33,8 @@ pub struct Row {
     pub new: Option<u32>,
     pub text: String,
     pub marks: Vec<(usize, usize)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tokens: Vec<Token>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -152,10 +159,26 @@ pub fn file_diff(patch: &str) -> FileDiff {
             new: row_new,
             text: text.to_string(),
             marks: Vec::new(),
+            tokens: Vec::new(),
         });
     }
     for hunk in &mut diff.hunks {
         mark_replacements(&mut hunk.rows);
     }
     diff
+}
+
+pub fn paint(diff: &mut FileDiff, before: &LineTokens, after: &LineTokens) {
+    let line_of = |tokens: &LineTokens, line: Option<u32>| {
+        line.and_then(|line| tokens.get(line as usize - 1))
+            .cloned()
+            .unwrap_or_default()
+    };
+    for row in diff.hunks.iter_mut().flat_map(|hunk| hunk.rows.iter_mut()) {
+        row.tokens = match row.kind {
+            RowKind::Removed => line_of(before, row.old),
+            RowKind::Added | RowKind::Context => line_of(after, row.new),
+            RowKind::Note => Vec::new(),
+        };
+    }
 }

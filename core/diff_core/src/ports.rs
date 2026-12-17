@@ -93,6 +93,10 @@ pub trait Repo: Send + Sync {
     fn patch(&self, path: &str, context: u32) -> Result<String, PortError>;
 }
 
+pub trait Highlighter: Send + Sync {
+    fn tokens(&self, path: &str, text: &str) -> crate::review::LineTokens;
+}
+
 pub trait Changes: Send + Sync {
     fn watch(
         &self,

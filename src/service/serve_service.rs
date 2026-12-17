@@ -8,6 +8,7 @@ use crate::api::events::Events;
 use crate::api::{http, socket};
 use crate::common::paths::Paths;
 use crate::infra::git::GitRepos;
+use crate::infra::highlight::TreeSitter;
 use crate::infra::language::LanguageServers;
 use crate::infra::login_path;
 use crate::infra::store::SqliteStore;
@@ -72,6 +73,7 @@ pub fn run(port: u16) -> Result<(), String> {
                 swift_cache: paths.swift_cache(),
             }),
             changes: Box::new(FileChanges),
+            highlighter: Box::new(TreeSitter::new()),
         },
         {
             let events = events.clone();
