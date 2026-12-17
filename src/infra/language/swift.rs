@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Language, Places, PortError};
+use uml::{Call, Function, Halt, Language, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 use super::xcode::{Xcode, holds_xcode_project};
@@ -11,6 +11,7 @@ const ACCESSOR_PREFIXES: [&str; 2] = ["getter:", "setter:"];
 
 pub struct Swift {
     folder: PathBuf,
+    halt: Halt,
     server: Option<LspServer>,
     xcode: Xcode,
 }
@@ -25,11 +26,12 @@ fn holder_name(symbol: &str) -> String {
 }
 
 impl Swift {
-    pub fn new(folder: &Path, cache: &Path) -> Swift {
+    pub fn new(folder: &Path, cache: &Path, halt: &Halt) -> Swift {
         Swift {
             folder: folder.to_path_buf(),
+            halt: halt.clone(),
             server: None,
-            xcode: Xcode::new(folder, cache),
+            xcode: Xcode::new(folder, cache, halt),
         }
     }
 
@@ -78,6 +80,7 @@ impl Swift {
                     initialization_options: json!({}),
                     ready: Readiness::Synchronized,
                 },
+                &self.halt,
             )?);
         }
         let server = self

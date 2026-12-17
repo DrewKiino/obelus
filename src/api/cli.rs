@@ -193,7 +193,10 @@ fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String>
     let mut languages = LanguageServers {
         swift_cache: paths.swift_cache(),
     }
-    .for_folder(&repo.reading_folder().map_err(|error| error.0)?);
+    .for_folder(
+        &repo.reading_folder().map_err(|error| error.0)?,
+        &uml::Halt::default(),
+    );
     let listed = uml::listed(&repo).map_err(|error| error.0)?;
     let change_set = uml::change_set(&repo, &mut languages, listed).map_err(|error| error.0)?;
     let out = PathBuf::from(out);

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Language, Places, PortError};
+use uml::{Call, Function, Halt, Language, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
@@ -9,6 +9,7 @@ const EXTENSIONS: [&str; 2] = [".kt", ".kts"];
 
 pub struct Kotlin {
     folder: PathBuf,
+    halt: Halt,
     server: Option<LspServer>,
 }
 
@@ -21,9 +22,10 @@ fn language_id(_path: &str) -> &'static str {
 }
 
 impl Kotlin {
-    pub fn new(folder: &Path) -> Kotlin {
+    pub fn new(folder: &Path, halt: &Halt) -> Kotlin {
         Kotlin {
             folder: folder.to_path_buf(),
+            halt: halt.clone(),
             server: None,
         }
     }
@@ -38,6 +40,7 @@ impl Kotlin {
                     initialization_options: json!({}),
                     ready: Readiness::Imported,
                 },
+                &self.halt,
             )?);
         }
         self.server

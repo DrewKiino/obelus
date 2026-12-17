@@ -3,7 +3,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
 use uml::sequences::ChangedFile;
-use uml::{Language, Repo, WatchRecord};
+use uml::{Halt, Language, Repo, WatchRecord};
 
 use super::build::Built;
 
@@ -11,6 +11,7 @@ use super::build::Built;
 pub struct Reading {
     pub folder: Option<PathBuf>,
     pub languages: Vec<Box<dyn Language>>,
+    pub halt: Halt,
 }
 
 pub type SharedLanguages = Arc<Mutex<Reading>>;
@@ -44,11 +45,13 @@ pub struct Watch {
     pub shared: Arc<Shared>,
     pub signal: Sender<Signal>,
     pub languages: SharedLanguages,
+    pub halt: Halt,
     pub _watcher: Box<dyn Send>,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
         let _ = self.signal.send(Signal::Stop);
+        self.halt.halt();
     }
 }

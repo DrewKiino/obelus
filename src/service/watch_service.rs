@@ -55,10 +55,8 @@ fn build(
         let inner = inner
             .upgrade()
             .ok_or_else(|| "the watch stopped".to_string())?;
-        *reading = Reading {
-            languages: inner.ports.languages.for_folder(&folder),
-            folder: Some(folder),
-        };
+        reading.languages = inner.ports.languages.for_folder(&folder, &reading.halt);
+        reading.folder = Some(folder);
     }
     let change_set =
         uml::change_set(repo, &mut reading.languages, listed).map_err(|error| error.0)?;
@@ -264,7 +262,9 @@ impl Watching {
             })
         };
         let watcher = self.inner.ports.changes.watch(&folder, on_change)?;
-        let languages: SharedLanguages = Arc::new(Mutex::new(Reading::default()));
+        let reading = Reading::default();
+        let halt = reading.halt.clone();
+        let languages: SharedLanguages = Arc::new(Mutex::new(reading));
         let _ = signal.send(Signal::Changed);
         {
             let inner = Arc::downgrade(&self.inner);
@@ -280,6 +280,7 @@ impl Watching {
                 shared,
                 signal,
                 languages,
+                halt,
                 _watcher: watcher,
             },
         );

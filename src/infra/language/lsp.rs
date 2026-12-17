@@ -8,7 +8,7 @@ use crate::common::lock::{locked, waited};
 use indexmap::{IndexMap, IndexSet};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
-use uml::{Call, Function, Place, PlaceKind, Places, PortError};
+use uml::{Call, Function, Halt, Place, PlaceKind, Places, PortError};
 
 const PLACE_TEXT_LIMIT: usize = 200;
 const PATH_KEEPS: &AsciiSet = &CONTROLS
@@ -57,7 +57,7 @@ struct ServerState {
 type Waiting = Arc<Mutex<IndexMap<u64, Sender<Result<Value, String>>>>>;
 
 pub struct LspServer {
-    child: Child,
+    child: Arc<Mutex<Child>>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     waiting: Waiting,
     state: Arc<(Mutex<ServerState>, Condvar)>,
@@ -223,7 +223,10 @@ fn column_of(position: &Value) -> u32 {
 }
 
 impl LspServer {
-    pub fn start(root: &Path, spec: ServerSpec) -> Result<LspServer, PortError> {
+    pub fn start(root: &Path, spec: ServerSpec, halt: &Halt) -> Result<LspServer, PortError> {
+        if halt.halted() {
+            return Err(PortError("the watch stopped".into()));
+        }
         let (program, arguments) = spec
             .command
             .split_first()
@@ -250,6 +253,15 @@ impl LspServer {
         {
             let (writer, waiting, state) = (writer.clone(), waiting.clone(), state.clone());
             std::thread::spawn(move || read_loop(stdout, writer, waiting, state));
+        }
+        let child = Arc::new(Mutex::new(child));
+        {
+            let child = Arc::downgrade(&child);
+            halt.on_halt(Box::new(move || {
+                if let Some(child) = child.upgrade() {
+                    let _ = locked(&child).kill();
+                }
+            }));
         }
         let mut server = LspServer {
             child,
@@ -644,6 +656,6 @@ impl Drop for LspServer {
         let _ = self.request("shutdown", Value::Null);
         let _ = self.notify("exit", Value::Null);
         locked(&self.writer).take();
-        let _ = self.child.wait();
+        let _ = locked(&self.child).wait();
     }
 }

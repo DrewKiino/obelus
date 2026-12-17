@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use indexmap::IndexSet;
 use serde_json::json;
-use uml::{Call, Function, Language, Places, PortError};
+use uml::{Call, Function, Halt, Language, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
@@ -10,6 +10,7 @@ const MANIFEST: &str = "Cargo.toml";
 
 pub struct Rust {
     folder: PathBuf,
+    halt: Halt,
     server: Option<LspServer>,
     projects: IndexSet<String>,
 }
@@ -48,9 +49,10 @@ fn holder_name(symbol: &str) -> String {
 }
 
 impl Rust {
-    pub fn new(folder: &Path) -> Rust {
+    pub fn new(folder: &Path, halt: &Halt) -> Rust {
         Rust {
             folder: folder.to_path_buf(),
+            halt: halt.clone(),
             server: None,
             projects: IndexSet::new(),
         }
@@ -88,6 +90,7 @@ impl Rust {
                     }),
                     ready: Readiness::Quiescent,
                 },
+                &self.halt,
             )?);
         }
         self.server

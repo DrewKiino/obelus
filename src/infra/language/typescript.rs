@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Language, Places, PortError};
+use uml::{Call, Function, Halt, Language, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
@@ -9,6 +9,7 @@ const EXTENSIONS: [&str; 4] = [".ts", ".tsx", ".mts", ".cts"];
 
 pub struct TypeScript {
     folder: PathBuf,
+    halt: Halt,
     server: Option<LspServer>,
 }
 
@@ -25,9 +26,10 @@ fn language_id(path: &str) -> &'static str {
 }
 
 impl TypeScript {
-    pub fn new(folder: &Path) -> TypeScript {
+    pub fn new(folder: &Path, halt: &Halt) -> TypeScript {
         TypeScript {
             folder: folder.to_path_buf(),
+            halt: halt.clone(),
             server: None,
         }
     }
@@ -42,6 +44,7 @@ impl TypeScript {
                     initialization_options: json!({}),
                     ready: Readiness::Initialized,
                 },
+                &self.halt,
             )?);
         }
         self.server

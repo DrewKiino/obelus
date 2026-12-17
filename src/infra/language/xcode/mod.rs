@@ -8,7 +8,7 @@ use std::process::Command;
 
 use indexmap::IndexMap;
 use serde_json::json;
-use uml::PortError;
+use uml::{Halt, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 use project::{Platform, Target, XcodeProject};
@@ -188,6 +188,7 @@ struct ProjectState {
 
 pub struct Xcode {
     folder: PathBuf,
+    halt: Halt,
     cache: PathBuf,
     toolchain: Option<Toolchain>,
     projects: IndexMap<PathBuf, ProjectState>,
@@ -268,9 +269,10 @@ fn database(project: &XcodeProject, target: &Target, arguments: &[String], store
 }
 
 impl Xcode {
-    pub fn new(folder: &Path, cache: &Path) -> Xcode {
+    pub fn new(folder: &Path, cache: &Path, halt: &Halt) -> Xcode {
         Xcode {
             folder: folder.to_path_buf(),
+            halt: halt.clone(),
             cache: cache.to_path_buf(),
             toolchain: None,
             projects: IndexMap::new(),
@@ -353,6 +355,7 @@ impl Xcode {
             target,
             toolchain,
             target_state,
+            &self.halt,
         )?;
         if let Some(reason) = failed.get(&file) {
             return Err(PortError(format!("the file does not type-check: {reason}")));
@@ -371,6 +374,7 @@ fn prepare(
     target: &Target,
     toolchain: &Toolchain,
     state: &mut TargetState,
+    halt: &Halt,
 ) -> Result<IndexMap<PathBuf, String>, PortError> {
     let resolved_stamp = project
         .resolved
@@ -386,7 +390,7 @@ fn prepare(
     {
         return Err(PortError(reason.clone()));
     }
-    let outcome = refresh(watch_folder, cache, project, target, toolchain, state);
+    let outcome = refresh(watch_folder, cache, project, target, toolchain, state, halt);
     state.prepared = Some(Prepared {
         inputs,
         outcome: outcome.clone().map_err(|error| error.0),
@@ -401,6 +405,7 @@ fn refresh(
     target: &Target,
     toolchain: &Toolchain,
     state: &mut TargetState,
+    halt: &Halt,
 ) -> Result<IndexMap<PathBuf, String>, PortError> {
     let package_flags = packages::search_paths(cache, project, target, toolchain)?;
     let symbols = state.folder.join(SYMBOLS_FILE);
@@ -444,6 +449,7 @@ fn refresh(
                 }),
                 ready: Readiness::Initialized,
             },
+            halt,
         )?);
     }
     Ok(refreshed.failed)
