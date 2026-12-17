@@ -9,6 +9,8 @@ pub struct Sequences {
     pub sequences: Vec<Sequence>,
     #[serde(default)]
     pub overview: Overview,
+    #[serde(default)]
+    pub map: Sequence,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -204,6 +206,7 @@ impl Sequences {
                 .collect(),
             sequences: vec![sequence.clone()],
             overview: Overview::default(),
+            map: Sequence::default(),
         })
     }
 
@@ -237,6 +240,7 @@ impl Sequences {
                 links: Vec::new(),
             },
             sequences,
+            map: Sequence::default(),
         }
     }
 

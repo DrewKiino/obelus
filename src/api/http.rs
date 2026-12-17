@@ -215,6 +215,15 @@ fn handle(page: &Page, stream: TcpStream) {
                 Err(error) => refuse(stream, "409 Conflict", &error.0),
             }
         }
+        ("GET", "/api/map") => {
+            let Some(id) = request.parameter("id") else {
+                return refuse(stream, "400 Bad Request", "id is required");
+            };
+            match page.watching.map(id) {
+                Ok(svg) => respond(stream, "200 OK", "image/svg+xml", svg.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
         ("POST", "/api/stop") => {
             let Some(id) = request.parameter("id") else {
                 return refuse(stream, "400 Bad Request", "id is required");

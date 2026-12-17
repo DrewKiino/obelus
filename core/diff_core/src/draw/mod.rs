@@ -32,6 +32,7 @@ const LEGEND_RIGHT_MARGIN: f64 = 10.0;
 const PRIMARY_STEP_WORD: &str = "primary step";
 const SEQUENCE_ALT: &str = "Sequence diagram";
 const OVERVIEW_TITLE: &str = "Overview";
+const MAP_TITLE: &str = "Calls in the order they run";
 const NOTHING_DRAWN: &str = "This change has no sequence.";
 const PAGE_PAD: f64 = 16.0;
 const PART_GAP: f64 = 40.0;
@@ -210,7 +211,20 @@ pub fn font_faces_css() -> String {
 
 pub fn svg(facts: &Sequences, fonts: Fonts) -> String {
     text::forget_used_faces();
-    let parts = titled_parts(facts);
+    page(&titled_parts(facts), fonts)
+}
+
+pub fn map_svg(facts: &Sequences, fonts: Fonts) -> String {
+    text::forget_used_faces();
+    let parts: Vec<(String, Drawn)> = if facts.map.events.is_empty() {
+        Vec::new()
+    } else {
+        vec![(MAP_TITLE.to_string(), draw_sequence(&facts.map))]
+    };
+    page(&parts, fonts)
+}
+
+fn page(parts: &[(String, Drawn)], fonts: Fonts) -> String {
     let mut body = String::new();
     let mut y = PAGE_PAD;
     let mut width: f64 = 0.0;
@@ -225,7 +239,7 @@ pub fn svg(facts: &Sequences, fonts: Fonts) -> String {
         width = line_width;
         y += TITLE_BAND;
     }
-    for (title, drawn) in &parts {
+    for (title, drawn) in parts {
         width = width
             .max(rich_width(title, TITLE_SIZE, Weight::Bold))
             .max(drawn.width);
