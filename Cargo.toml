@@ -1,25 +1,21 @@
 [workspace]
-members = ["fixtures", "core/diff_core", "obelisk", "obelisk/protocol", "obelisk/bridge"]
+members = ["core/diff_core"]
 resolver = "2"
 
 [package]
 name = "obelus"
 version = "0.1.0"
-edition = "2021"
-
-[lib]
-name = "obelus"
-path = "src/lib.rs"
+edition = "2024"
 
 [[bin]]
 name = "obelus"
 path = "src/main.rs"
 
-[build-dependencies]
-tauri-build = { version = "2.7", features = [] }
-
 [dependencies]
-tauri = { version = "2.12", features = [] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+diff_core = { path = "core/diff_core" }
+indexmap = "2"
 notify = "8"
+percent-encoding = "2"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -1,20 +1,21 @@
+SERVE_PID := $(HOME)/Library/Application Support/Obelus/serve.pid
+INSTALLED := $(HOME)/.local/bin/obelus
+
 help:
-	@echo "make run REPO=<path> | make view | make fixtures | make check | make hidden REPO=<path>"
+	@echo "make build | make install | make lint"
 
-view:
-	node scripts/view-build.mjs
+build:
+	cargo build --release
 
-run: view
-	cargo run -- $(REPO)
+stop-serve:
+	@pid=$$(cat "$(SERVE_PID)" 2>/dev/null); if [ -n "$$pid" ] && ps -p $$pid -o command= | grep -q "obelus serve"; then kill $$pid; fi
 
-fixtures:
-	cargo run -q -p obelus_fixtures -- .out/fixtures
+install: build stop-serve
+	mkdir -p $(dir $(INSTALLED))
+	cp target/release/obelus $(INSTALLED)
 
-check:
-	cargo run -q -- check
+lint:
+	cargo clippy --workspace -- -D warnings
+	cargo fmt --all --check
 
-hidden: view
-	cargo build -q
-	perl -e 'alarm 10; exec @ARGV' ./target/debug/obelus --hidden $(REPO); true
-
-.PHONY: help view run fixtures check hidden
+.PHONY: help build stop-serve install lint
