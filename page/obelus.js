@@ -1,3 +1,5 @@
+import { showHistory } from "./history.js";
+
 async function api(path, options) {
   const response = await fetch(path, options);
   if (!response.ok) throw new Error(await response.text());
@@ -1773,6 +1775,7 @@ async function refresh() {
   document.body.classList.toggle("is-empty", !active);
   renderTabs();
   renderStatus(active);
+  showHistory(active).catch(() => {});
   refreshFull(active);
   await drawFiles(active, ticket);
   if (ticket !== shown.ticket) return;

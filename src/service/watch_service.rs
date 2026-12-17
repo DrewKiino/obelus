@@ -29,6 +29,7 @@ struct History {
     signature: Vec<u8>,
     logged: Logged,
     commits: Vec<HistoryCommit>,
+    lanes: u32,
 }
 
 struct Inner {
@@ -72,6 +73,17 @@ fn history_of(signature: Vec<u8>, logged: Logged) -> History {
         })
         .collect();
     let rows = laid_out_rows(&laid_out);
+    let lanes = rows
+        .iter()
+        .flat_map(|row| {
+            std::iter::once(row.column).chain(
+                row.edges
+                    .iter()
+                    .flat_map(|edge| [edge.from_column, edge.to_column]),
+            )
+        })
+        .max()
+        .map_or(0, |widest| widest + 1);
     let on_head = logged
         .head
         .as_deref()
@@ -100,6 +112,7 @@ fn history_of(signature: Vec<u8>, logged: Logged) -> History {
             ..logged
         },
         commits,
+        lanes,
     }
 }
 
@@ -442,6 +455,7 @@ impl Watching {
         let until = from.saturating_add(count).min(history.commits.len());
         serde_json::to_string(&HistoryPage {
             total: history.commits.len(),
+            lanes: history.lanes,
             head: history.logged.head.as_deref(),
             branch: history.logged.branch.as_deref(),
             upstream: history.logged.upstream.as_deref(),

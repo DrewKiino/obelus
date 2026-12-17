@@ -20,6 +20,7 @@ pub struct HistoryCommit {
 #[serde(rename_all = "camelCase")]
 pub struct HistoryPage<'a> {
     pub total: usize,
+    pub lanes: u32,
     pub head: Option<&'a str>,
     pub branch: Option<&'a str>,
     pub upstream: Option<&'a str>,

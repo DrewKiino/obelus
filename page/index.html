@@ -9,6 +9,19 @@
 <body>
 <nav class="tabs"></nav>
 <div class="panels">
+<aside class="history" aria-label="History">
+  <div class="history-bar">
+    <div class="diff-settings">
+      <button type="button" class="diff-settings-button" aria-haspopup="menu" aria-expanded="false">Diff Settings<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="diff-settings-menu" role="menu" hidden>
+        <button type="button" role="menuitemradio" data-mode="onlyUncommitted" aria-checked="false">Only uncommitted</button>
+        <button type="button" role="menuitemradio" data-mode="onlyUnpushed" aria-checked="false">Only unpushed</button>
+      </div>
+    </div>
+  </div>
+  <div class="history-problem" hidden></div>
+  <div class="history-list"><div class="history-spacer"></div></div>
+</aside>
 <aside class="change-set" aria-label="Change set">
   <div class="change-totals">
     <input class="tree-search" type="search" placeholder="Search files" aria-label="Search file names" spellcheck="false" autocomplete="off">
