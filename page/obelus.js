@@ -1163,7 +1163,29 @@ function treeRow(depth, className) {
   return row;
 }
 
-function folderRow(depth, name, key) {
+function folderTotals(folder) {
+  const totals = { added: 0, removed: 0 };
+  for (const { file } of folder.files) {
+    totals.added += file.added;
+    totals.removed += file.removed;
+  }
+  for (const child of folder.folders.values()) {
+    const inner = folderTotals(child);
+    totals.added += inner.added;
+    totals.removed += inner.removed;
+  }
+  return totals;
+}
+
+function countsOf(added, removed) {
+  const counts = document.createElement("span");
+  counts.className = "tree-counts";
+  if (added) counts.insertAdjacentHTML("beforeend", `<span class="tree-added">+${added}</span>`);
+  if (removed) counts.insertAdjacentHTML("beforeend", `<span class="tree-removed">−${removed}</span>`);
+  return counts;
+}
+
+function folderRow(depth, name, key, folder) {
   const row = treeRow(depth, "is-folder");
   row.dataset.folder = key;
   const fold = document.createElement("span");
@@ -1173,6 +1195,10 @@ function folderRow(depth, name, key) {
   label.className = "tree-name";
   label.textContent = name;
   row.append(fold, label);
+  if (foldedNow().has(key)) {
+    const totals = folderTotals(folder);
+    row.append(countsOf(totals.added, totals.removed));
+  }
   return row;
 }
 
@@ -1186,11 +1212,7 @@ function fileRow(depth, name, file) {
   const label = document.createElement("span");
   label.className = "tree-name";
   label.textContent = name;
-  const counts = document.createElement("span");
-  counts.className = "tree-counts";
-  if (file.added) counts.insertAdjacentHTML("beforeend", `<span class="tree-added">+${file.added}</span>`);
-  if (file.removed) counts.insertAdjacentHTML("beforeend", `<span class="tree-removed">−${file.removed}</span>`);
-  row.append(dot, label, counts);
+  row.append(dot, label, countsOf(file.added, file.removed));
   return row;
 }
 
@@ -1210,7 +1232,7 @@ function folderKeysWithin(folder, key) {
 function treeRows(folder, depth, prefix, rows) {
   for (const child of childFolders(folder, prefix)) {
     shown.folders.set(child.key, child.folder);
-    rows.push(folderRow(depth, child.name, child.key));
+    rows.push(folderRow(depth, child.name, child.key, child.folder));
     if (!foldedNow().has(child.key)) treeRows(child.folder, depth + 1, child.key, rows);
   }
   const files = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
@@ -1233,7 +1255,7 @@ function renderTree(watch) {
   const root = treeOf(matching);
   const rootKey = `${watch.id}\n/`;
   shown.folders.set(rootKey, root);
-  const rows = [folderRow(0, folderName(watch.folder), rootKey)];
+  const rows = [folderRow(0, folderName(watch.folder), rootKey, root)];
   if (!foldedNow().has(rootKey)) treeRows(root, 1, rootKey, rows);
   if (!matching.length && shown.search) {
     const empty = treeRow(1, "is-empty");
