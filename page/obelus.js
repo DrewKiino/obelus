@@ -375,7 +375,7 @@ function createSection(watchId, file) {
   note.className = "file-not-read";
   graphBox.append(graphTabs, picture, note);
   element.append(fileHeader(file), diffBox, graphBox);
-  const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, largeShown: false, near: false };
+  const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, renderedDiff: null, largeShown: false, near: false };
   sectionOfElement.set(element, section);
   nearObserver.observe(element);
   sectionResize.observe(element);
@@ -446,9 +446,32 @@ function diffNote(text) {
   return note;
 }
 
+function diffHasTable(section) {
+  const diff = section.diff;
+  return Boolean(diff && !diff.binary && diff.hunks.length && (diff.size <= largeDiffSize || section.largeShown));
+}
+
+function diffTableHeight(diff) {
+  return diff.hunks.reduce((height, hunk) => height + hunkHeaderHeight + hunk.rows.length * diffLineHeight, 0);
+}
+
+function placeDiff(section) {
+  if (section.near || !diffHasTable(section)) {
+    renderDiff(section);
+    return;
+  }
+  section.renderedDiff = null;
+  section.diffBox.replaceChildren();
+  section.diffBox.style.height = `${diffTableHeight(section.diff)}px`;
+  scheduleMinimap();
+}
+
 function renderDiff(section) {
   const diff = section.diff;
   if (!diff) return;
+  section.renderedDiff = diff;
+  section.diffBox.style.height = "";
+  scheduleMinimap();
   if (diff.binary) {
     section.diffBox.replaceChildren(diffNote("Binary file"));
     return;
@@ -479,19 +502,17 @@ function renderDiff(section) {
     table.append(header, ...hunk.rows.map(diffRow));
   }
   section.diffBox.replaceChildren(table);
-  section.ticks = null;
-  scheduleMinimap();
 }
 
 async function loadDiff(section, watch) {
-  if (!watch || showingKind !== "diffs" || !section.near || section.diffVersion === watch.version) return;
+  if (!watch || showingKind !== "diffs" || section.diffVersion === watch.version) return;
   const version = watch.version;
   section.diffVersion = version;
   try {
     const diff = await (await api(`api/diff?${query({ id: watch.id, file: section.file })}`)).json();
     if (section.diffVersion !== version) return;
     section.diff = diff;
-    renderDiff(section);
+    placeDiff(section);
   } catch (error) {
     if (section.diffVersion === version) section.diffBox.replaceChildren(diffNote(`The diff could not be read: ${error.message}`));
   }
@@ -504,7 +525,9 @@ const nearObserver = new IntersectionObserver((entries) => {
     const section = sectionOfElement.get(entry.target);
     if (!section) continue;
     section.near = entry.isIntersecting;
-    if (section.near) loadDiff(section, watch);
+    if (!section.near) continue;
+    if (section.diff && section.renderedDiff !== section.diff) renderDiff(section);
+    loadDiff(section, watch);
   }
 }, { root: list, rootMargin: "1500px 0px" });
 
@@ -620,16 +643,22 @@ reviewBar.addEventListener("click", (event) => {
 
 list.addEventListener("scroll", () => {
   renderSteps();
-  placeMinimapView();
+  scheduleMinimap();
 }, { passive: true });
 
 const minimap = document.querySelector(".minimap");
 const minimapPicture = minimap.querySelector(".minimap-picture");
 const minimapView = minimap.querySelector(".minimap-view");
-const minimapLineHeight = 18;
-const minimapSmallestView = 12;
+const diffLineHeight = 18;
+const hunkHeaderHeight = 22;
+const minimapLineHeight = 2;
+const minimapScale = minimapLineHeight / diffLineHeight;
+const minimapCharWidth = 0.75;
+const minimapInset = 4;
+const minimapTabWidth = 4;
+const minimapLabelHeight = 12;
 let minimapFrame = 0;
-let minimapScale = 1;
+let minimapOffset = 0;
 let minimapDrag = null;
 
 function scheduleMinimap() {
@@ -643,87 +672,161 @@ function scheduleMinimap() {
 const sectionResize = new ResizeObserver(scheduleMinimap);
 new ResizeObserver(scheduleMinimap).observe(list);
 
-function ticksOf(section) {
-  if (section.ticks) return section.ticks;
-  if (!section.diffBox.querySelector(".diff-table")) return [];
-  const top = section.element.offsetTop;
-  section.ticks = [...section.diffBox.querySelectorAll(".diff-row.added > span:first-child, .diff-row.removed > span:first-child")]
-    .map((cell) => ({ y: cell.offsetTop - top, added: cell.parentElement.classList.contains("added") }));
-  return section.ticks;
+function minimapColors() {
+  const style = getComputedStyle(document.documentElement);
+  const color = (name) => style.getPropertyValue(name).trim();
+  return {
+    page: color("--raised"), label: color("--chrome"), edge: color("--border"), ink: color("--text"), subtle: color("--subtle"),
+    hunk: color("--hunk-row"), addedRow: color("--added-row"), removedRow: color("--removed-row"), addedMark: color("--added-mark"), removedMark: color("--removed-mark")
+  };
 }
 
-function minimapColors() {
-  const style = getComputedStyle(minimap);
-  const color = (name) => style.getPropertyValue(name).trim();
-  return { waiting: color("--minimap-waiting"), loaded: color("--minimap-loaded"), edge: color("--border"), added: color("--new"), removed: color("--removed") };
+function minimapGeometry() {
+  const strip = minimap.clientHeight;
+  const total = list.scrollHeight * minimapScale;
+  const farthest = list.scrollHeight - list.clientHeight;
+  const slider = list.clientHeight * minimapScale;
+  const overflow = Math.max(0, total - strip);
+  const offset = overflow > 0 && farthest > 0 ? (list.scrollTop / farthest) * overflow : 0;
+  return { strip, slider, offset, farthest, overflow };
+}
+
+function columnsOf(text) {
+  const runs = [];
+  let column = 0;
+  let start = -1;
+  for (const character of text) {
+    const blank = character === " " || character === "\t";
+    if (blank && start >= 0) {
+      runs.push([start, column]);
+      start = -1;
+    }
+    if (!blank && start < 0) start = column;
+    column += character === "\t" ? minimapTabWidth : 1;
+  }
+  if (start >= 0) runs.push([start, column]);
+  return runs;
+}
+
+function drawMinimapRow(context, row, y, width, colors) {
+  const tint = row.kind === "added" ? colors.addedRow : row.kind === "removed" ? colors.removedRow : null;
+  if (tint) {
+    context.fillStyle = tint;
+    context.fillRect(0, y, width, minimapLineHeight);
+  }
+  const markColor = row.kind === "added" ? colors.addedMark : colors.removedMark;
+  if (tint && row.marks.length) {
+    context.fillStyle = markColor;
+    for (const [start, end] of row.marks) context.fillRect(minimapInset + start * minimapCharWidth, y, Math.max(minimapCharWidth, (end - start) * minimapCharWidth), minimapLineHeight);
+  }
+  context.fillStyle = row.kind === "note" ? colors.subtle : colors.ink;
+  for (const [start, end] of columnsOf(row.text)) {
+    const x = minimapInset + start * minimapCharWidth;
+    if (x > width - minimapInset) break;
+    context.fillRect(x, y + 0.5, Math.min(width - minimapInset - x, (end - start) * minimapCharWidth), minimapLineHeight - 1);
+  }
+}
+
+function drawMinimapLabel(context, path, y, width, colors) {
+  context.fillStyle = colors.label;
+  context.fillRect(0, y, width, minimapLabelHeight);
+  context.fillStyle = colors.edge;
+  context.fillRect(0, y, width, 1);
+  context.fillStyle = colors.ink;
+  context.font = "600 9px -apple-system, BlinkMacSystemFont, system-ui, sans-serif";
+  context.textBaseline = "middle";
+  context.save();
+  context.beginPath();
+  context.rect(0, y, width - minimapInset, minimapLabelHeight);
+  context.clip();
+  context.fillText(path.slice(path.lastIndexOf("/") + 1), minimapInset, y + minimapLabelHeight / 2 + 0.5);
+  context.restore();
 }
 
 function drawMinimap() {
   if (showingKind !== "diffs" || minimap.offsetParent === null) return;
   const width = minimap.clientWidth;
-  const height = minimap.clientHeight;
+  const geometry = minimapGeometry();
+  minimapOffset = geometry.offset;
   const ratio = window.devicePixelRatio || 1;
   minimapPicture.width = Math.round(width * ratio);
-  minimapPicture.height = Math.round(height * ratio);
+  minimapPicture.height = Math.round(geometry.strip * ratio);
   const context = minimapPicture.getContext("2d");
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, width, height);
-  minimapScale = list.scrollHeight > 0 ? Math.min(1, height / list.scrollHeight) : 1;
   const colors = minimapColors();
-  const tick = Math.max(1, minimapLineHeight * minimapScale);
-  for (const section of shownSections()) {
-    const top = section.offsetTop * minimapScale;
-    const blockHeight = section.offsetHeight * minimapScale;
-    const shownSection = shown.sections.get(section.dataset.path);
-    const loaded = Boolean(shownSection?.diff);
-    context.fillStyle = loaded ? colors.loaded : colors.waiting;
-    context.fillRect(0, top, width, blockHeight);
-    context.fillStyle = colors.edge;
-    context.fillRect(0, top, width, 1);
-    if (!shownSection) continue;
-    for (const mark of ticksOf(shownSection)) {
-      context.fillStyle = mark.added ? colors.added : colors.removed;
-      context.fillRect(6, top + mark.y * minimapScale, width - 12, tick);
+  context.fillStyle = colors.page;
+  context.fillRect(0, 0, width, geometry.strip);
+  const from = geometry.offset / minimapScale;
+  const to = (geometry.offset + geometry.strip) / minimapScale;
+  const labels = [];
+  for (const element of shownSections()) {
+    const top = element.offsetTop;
+    const bottom = top + element.offsetHeight;
+    if (bottom < from || top > to) continue;
+    labels.push({ path: element.dataset.path, top: top * minimapScale - geometry.offset, bottom: bottom * minimapScale - geometry.offset });
+    const section = shown.sections.get(element.dataset.path);
+    const diff = section?.diff;
+    if (!diff || !diffHasTable(section)) continue;
+    let y = section.diffBox.offsetTop;
+    for (const hunk of diff.hunks) {
+      if (y > to) break;
+      const hunkBottom = y + hunkHeaderHeight + hunk.rows.length * diffLineHeight;
+      if (hunkBottom < from) {
+        y = hunkBottom;
+        continue;
+      }
+      context.fillStyle = colors.hunk;
+      context.fillRect(0, y * minimapScale - geometry.offset, width, hunkHeaderHeight * minimapScale);
+      y += hunkHeaderHeight;
+      for (const row of hunk.rows) {
+        if (y > to) break;
+        if (y + diffLineHeight >= from) drawMinimapRow(context, row, y * minimapScale - geometry.offset, width, colors);
+        y += diffLineHeight;
+      }
     }
   }
-  placeMinimapView();
-}
-
-function placeMinimapView() {
-  minimapView.style.top = `${list.scrollTop * minimapScale}px`;
-  minimapView.style.height = `${Math.max(minimapSmallestView, list.clientHeight * minimapScale)}px`;
+  labels.forEach((label, index) => {
+    const next = labels[index + 1];
+    const pinned = label.top < 0 ? Math.min(0, (next ? next.top : label.bottom) - minimapLabelHeight) : label.top;
+    drawMinimapLabel(context, label.path, pinned, width, colors);
+  });
+  minimapView.style.top = `${list.scrollTop * minimapScale - geometry.offset}px`;
+  minimapView.style.height = `${geometry.slider}px`;
 }
 
 function minimapY(event) {
   return event.clientY - minimap.getBoundingClientRect().top;
 }
 
-function scrollMinimapTo(viewTop) {
-  list.scrollTop = viewTop / minimapScale;
+function minimapDragRate(geometry) {
+  return geometry.overflow > 0 ? geometry.farthest / Math.max(1, geometry.strip - geometry.slider) : 1 / minimapScale;
 }
 
 minimap.addEventListener("mousedown", (event) => {
   if (event.button !== 0) return;
   event.preventDefault();
   const y = minimapY(event);
-  const viewTop = minimapView.offsetTop;
-  const viewHeight = minimapView.offsetHeight;
-  const grab = y >= viewTop && y <= viewTop + viewHeight ? y - viewTop : viewHeight / 2;
-  minimapDrag = { grab };
-  scrollMinimapTo(y - grab);
+  const sliderTop = minimapView.offsetTop;
+  if (y < sliderTop || y > sliderTop + minimapView.offsetHeight) {
+    list.scrollTop = (y + minimapOffset) / minimapScale - list.clientHeight / 2;
+  }
+  minimapDrag = { fromY: y, fromScroll: list.scrollTop, rate: minimapDragRate(minimapGeometry()) };
+  minimap.classList.add("is-dragging");
 });
 
 window.addEventListener("mousemove", (event) => {
   if (!minimapDrag) return;
-  scrollMinimapTo(minimapY(event) - minimapDrag.grab);
+  list.scrollTop = minimapDrag.fromScroll + (minimapY(event) - minimapDrag.fromY) * minimapDrag.rate;
 });
 
 window.addEventListener("mouseup", () => {
+  if (!minimapDrag) return;
   minimapDrag = null;
+  minimap.classList.remove("is-dragging");
 });
 
 minimap.addEventListener("mousemove", (event) => {
-  const y = minimapY(event) / minimapScale;
+  const y = (minimapY(event) + minimapOffset) / minimapScale;
   const section = shownSections().find((candidate) => candidate.offsetTop + candidate.offsetHeight > y);
   minimap.title = section ? section.dataset.path : "";
 });
