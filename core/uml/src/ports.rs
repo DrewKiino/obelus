@@ -187,10 +187,7 @@ pub enum Comparison {
     #[default]
     OnlyUncommitted,
     OnlyUnpushed,
-    AgainstRebase {
-        #[serde(default)]
-        onto: Option<String>,
-    },
+    AgainstDefault,
     RangeDiff(RangeDiff),
     AgainstBranch {
         #[serde(default)]
@@ -219,16 +216,10 @@ impl Comparison {
                 old: None,
                 new: working_tree_from(UPSTREAM),
             },
-            Comparison::AgainstRebase { onto } => {
-                let onto = onto.as_deref().unwrap_or(DEFAULT_BRANCH);
-                RangeDiff {
-                    old: Some(CommitSeries {
-                        base: onto.to_string(),
-                        tip: UPSTREAM.to_string(),
-                    }),
-                    new: working_tree_from(onto),
-                }
-            }
+            Comparison::AgainstDefault => RangeDiff {
+                old: None,
+                new: working_tree_from(DEFAULT_BRANCH),
+            },
             Comparison::RangeDiff(range_diff) => range_diff.clone(),
             Comparison::AgainstBranch { a, b } => RangeDiff {
                 old: None,
@@ -258,10 +249,7 @@ impl Comparison {
         match self {
             Comparison::OnlyUncommitted => "only uncommitted".to_string(),
             Comparison::OnlyUnpushed => "only unpushed".to_string(),
-            Comparison::AgainstRebase { onto } => format!(
-                "against rebase onto {}",
-                onto.as_deref().unwrap_or(DEFAULT_BRANCH)
-            ),
+            Comparison::AgainstDefault => format!("against the default branch {DEFAULT_BRANCH}"),
             Comparison::RangeDiff(_) => "range diff".to_string(),
             Comparison::AgainstBranch { a, b } => {
                 format!("{} against {b}", a.as_deref().unwrap_or("the checkout"))

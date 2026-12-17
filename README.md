@@ -66,7 +66,7 @@ A comparison says which changes a watch counts. It is the one input every comman
 |---|---|
 | `uncommitted` | The work not committed yet |
 | `unpushed` | Every commit not pushed yet, and the work not committed |
-| `rebase [<onto>]` | How your commits and uncommitted work differ from the commits you pushed before you rebased onto `<onto>` (`origin/HEAD` when left out) |
+| `default` | What the folder as it is now has that the default branch (`origin/HEAD`) lacks, since the two split |
 | `range [<old-base>..<old-tip>] <new-base>[..<new-tip>]` | The commits after `<new-base>`, up to `<new-tip>` or the folder as it is now. With the old series, how they differ from it |
 | `branch [<a>] <b>` | What `<a>` (the folder as it is now when left out) has that `<b>` lacks, since the two split |
 | `commits <commit>... [uncommitted]` | What the commits change together, applied in order onto the parent of the oldest one. A commit that needs a commit left out is skipped |
@@ -79,13 +79,13 @@ Commit names such as `HEAD` and `@{upstream}` are looked up again on every redra
 
 | Do this in the history | The diff becomes |
 |---|---|
-| Choose **Diff Settings** > Only uncommitted, Only unpushed or Against rebase | `uncommitted`, `unpushed` or `rebase` |
+| Choose **Diff Settings** > Only uncommitted, Only unpushed or Against default | `uncommitted`, `unpushed` or `default` |
 | Click a commit of the checked-out branch | That commit |
 | Cmd-click commits, or click one and Shift-click another to select the commits between | `commits`, for the commits of the checked-out branch you selected |
 | Cmd-click two branch names | `branch`: the second against the first |
-| Cmd-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch, or `rebase` when the branch is the upstream |
+| Cmd-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch |
 
-The **Diff Settings** button shows the diff the watch uses now, for example "Against rebase" or "3 commits".
+The **Diff Settings** button shows the diff the watch uses now, for example "Against default" or "3 commits".
 
 ## Commands
 
@@ -106,7 +106,7 @@ The **Diff Settings** button shows the diff the watch uses now, for example "Aga
 
 - `start_watching`: watch a folder with a comparison.
 - `read_changes`: read the changed files and the change map as JSON.
-- `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstRebase` (with an optional `onto`) `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`), `againstBranch` (with `b` and an optional `a`) or `commits` (with `ids` and an optional `uncommitted`).
+- `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstDefault`, `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`), `againstBranch` (with `b` and an optional `a`) or `commits` (with `ids` and an optional `uncommitted`).
 - `stop_watching`: stop a watch.
 
 To add it to Claude Code:

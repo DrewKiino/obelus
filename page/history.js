@@ -251,7 +251,6 @@ function applySelection() {
 
 function againstOurs(branch) {
   clearPicks();
-  if (branch === state.upstream) return setDiff({ mode: "againstRebase" });
   return setDiff({ mode: "againstBranch", b: branch });
 }
 

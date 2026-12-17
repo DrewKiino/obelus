@@ -53,10 +53,7 @@ fn comparison_of(words: &[&str]) -> Result<Comparison, String> {
     match words {
         [] | ["uncommitted"] => Ok(Comparison::OnlyUncommitted),
         ["unpushed"] => Ok(Comparison::OnlyUnpushed),
-        ["rebase"] => Ok(Comparison::AgainstRebase { onto: None }),
-        ["rebase", onto] => Ok(Comparison::AgainstRebase {
-            onto: Some(onto.to_string()),
-        }),
+        ["default"] => Ok(Comparison::AgainstDefault),
         ["range", new] => Ok(Comparison::RangeDiff(RangeDiff {
             old: None,
             new: new_series(new)?,
@@ -177,7 +174,7 @@ const USAGE: &str = "usage:
 comparison, uncommitted when left out:
   uncommitted                                  the work not committed yet
   unpushed                                     every commit not pushed yet, and the work not committed
-  rebase [<onto>]                              the work against the commits pushed before a rebase onto <onto> (origin/HEAD)
+  default                                      what the folder as it is now has that the default branch (origin/HEAD) lacks
   range [<old-base>..<old-tip>] <new-base>[..<new-tip>]
                                                the commits after <new-base>, up to <new-tip> or the folder as it is now,
                                                and with the old series, how they differ from it

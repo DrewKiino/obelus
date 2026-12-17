@@ -71,6 +71,7 @@ fn has_column(connection: &Connection, column: &str) -> Result<bool, rusqlite::E
 
 const ONLY_UNCOMMITTED: &str = "onlyUncommitted";
 const ONLY_UNPUSHED: &str = "onlyUnpushed";
+const AGAINST_DEFAULT: &str = "againstDefault";
 const AGAINST_REBASE: &str = "againstRebase";
 const RANGE_DIFF: &str = "rangeDiff";
 const AGAINST_BRANCH: &str = "againstBranch";
@@ -97,13 +98,7 @@ fn columns_of(comparison: &Comparison) -> (Columns, Vec<String>) {
     match comparison {
         Comparison::OnlyUncommitted => (mode(ONLY_UNCOMMITTED), Vec::new()),
         Comparison::OnlyUnpushed => (mode(ONLY_UNPUSHED), Vec::new()),
-        Comparison::AgainstRebase { onto } => (
-            Columns {
-                onto: onto.clone(),
-                ..mode(AGAINST_REBASE)
-            },
-            Vec::new(),
-        ),
+        Comparison::AgainstDefault => (mode(AGAINST_DEFAULT), Vec::new()),
         Comparison::RangeDiff(range_diff) => (
             Columns {
                 old_base: range_diff.old.as_ref().map(|old| old.base.clone()),
@@ -142,9 +137,7 @@ fn comparison_of(columns: Columns, ids: Vec<String>) -> Result<Comparison, PortE
     Ok(match columns.mode.as_str() {
         ONLY_UNCOMMITTED => Comparison::OnlyUncommitted,
         ONLY_UNPUSHED => Comparison::OnlyUnpushed,
-        AGAINST_REBASE => Comparison::AgainstRebase {
-            onto: columns.onto.clone(),
-        },
+        AGAINST_DEFAULT | AGAINST_REBASE => Comparison::AgainstDefault,
         RANGE_DIFF => Comparison::RangeDiff(RangeDiff {
             old: match (&columns.old_base, &columns.old_tip) {
                 (Some(base), Some(tip)) => Some(CommitSeries {
