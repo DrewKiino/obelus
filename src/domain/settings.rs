@@ -14,10 +14,14 @@ pub const MAP_BOXES: &str = "map_boxes";
 pub const CHANGED_BOXES: &str = "changed";
 const MAP_BOX_CHOICES: [&str; 2] = ["all", CHANGED_BOXES];
 
+pub const DIFF_VIEW: &str = "diff_view";
+const DIFF_VIEWS: [&str; 2] = ["inline", "split"];
+
 pub fn accepts(key: &str, value: &str) -> bool {
     match key {
         FILE_SORT => FILE_SORTS.contains(&value),
         MAP_BOXES => MAP_BOX_CHOICES.contains(&value),
+        DIFF_VIEW => DIFF_VIEWS.contains(&value),
         PANE_LAYOUT => is_pane_layout(value),
         _ => false,
     }

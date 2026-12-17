@@ -31,7 +31,7 @@ const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", diffView: "inline", folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -396,20 +396,121 @@ function diffCode(row) {
 
 const diffSigns = { context: " ", added: "+", removed: "−", note: "" };
 
+function textSpan(className, text) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
+function signOf(row) {
+  return row.inner ? `${diffSigns[row.kind]}${diffSigns[row.inner]}` : diffSigns[row.kind];
+}
+
 function diffRow(row) {
   const element = document.createElement("div");
   element.className = `diff-row ${row.kind}`;
-  const old = document.createElement("span");
-  old.className = "diff-number";
-  old.textContent = row.old ?? "";
-  const next = document.createElement("span");
-  next.className = "diff-number";
-  next.textContent = row.new ?? "";
-  const sign = document.createElement("span");
-  sign.className = "diff-sign";
-  sign.textContent = row.inner ? `${diffSigns[row.kind]}${diffSigns[row.inner]}` : diffSigns[row.kind];
-  element.append(old, next, sign, diffCode(row));
+  element.append(textSpan("diff-number", row.old ?? ""), textSpan("diff-number", row.new ?? ""), textSpan("diff-sign", signOf(row)), diffCode(row));
   return element;
+}
+
+const splitLinesOf = new WeakMap();
+
+function splitLines(hunk) {
+  let lines = splitLinesOf.get(hunk);
+  if (lines) return lines;
+  lines = [];
+  const rows = hunk.rows;
+  let index = 0;
+  while (index < rows.length) {
+    const kind = rows[index].kind;
+    if (kind === "note") {
+      lines.push({ note: index });
+      index += 1;
+      continue;
+    }
+    if (kind !== "removed" && kind !== "added") {
+      lines.push({ left: index, right: index });
+      index += 1;
+      continue;
+    }
+    const removed = [];
+    while (index < rows.length && rows[index].kind === "removed") removed.push(index++);
+    const added = [];
+    while (index < rows.length && rows[index].kind === "added") added.push(index++);
+    for (let at = 0; at < Math.max(removed.length, added.length); at += 1) lines.push({ left: removed[at] ?? null, right: added[at] ?? null });
+  }
+  splitLinesOf.set(hunk, lines);
+  return lines;
+}
+
+const tabColumns = 8;
+
+function widestLine(diff) {
+  let widest = 0;
+  for (const hunk of diff.hunks) {
+    for (const row of hunk.rows) {
+      const tabs = row.text.split("\t").length - 1;
+      widest = Math.max(widest, row.text.length + tabs * (tabColumns - 1));
+    }
+  }
+  return widest;
+}
+
+function isSplit() {
+  return shown.diffView === "split";
+}
+
+function hunkLineCount(hunk) {
+  return isSplit() ? splitLines(hunk).length : hunk.rows.length;
+}
+
+function holdLine(section, row, cell, element) {
+  if (row.kind !== "removed" && row.kind !== "note" && row.new) codeLines.set(cell, { path: section.file, line: row.new, row: element });
+}
+
+function inlineRows(section, hunk, first) {
+  return hunk.rows.map((row, index) => {
+    const element = diffRow(row);
+    const cell = element.lastElementChild;
+    section.codeCells[first + index] = cell;
+    holdLine(section, row, cell, element);
+    return element;
+  });
+}
+
+function splitHalf(section, hunk, first, index, side) {
+  const half = document.createElement("div");
+  if (index === null) {
+    half.className = "diff-half empty";
+    half.append(textSpan("diff-number", ""), textSpan("diff-sign", ""), textSpan("diff-blank", ""));
+    return half;
+  }
+  const row = hunk.rows[index];
+  half.className = `diff-half ${row.kind}`;
+  const cell = diffCode(row);
+  half.append(textSpan("diff-number", row[side] ?? ""), textSpan("diff-sign", signOf(row)), cell);
+  if (side === "new" || row.kind === "removed") section.codeCells[first + index] = cell;
+  holdLine(section, row, cell, half);
+  return half;
+}
+
+function splitRows(section, hunk, first) {
+  return splitLines(hunk).map((line) => {
+    if (line.note !== undefined) {
+      const row = hunk.rows[line.note];
+      const element = document.createElement("div");
+      element.className = "diff-row note";
+      const cell = diffCode(row);
+      element.append(textSpan("diff-number", ""), textSpan("diff-sign", ""), cell);
+      section.codeCells[first + line.note] = cell;
+      return element;
+    }
+    const pair = document.createElement("div");
+    pair.className = "diff-pair";
+    pair.append(splitHalf(section, hunk, first, line.left, "old"), splitHalf(section, hunk, first, line.right, "new"));
+    return pair;
+  });
 }
 
 function diffNote(text) {
@@ -447,7 +548,7 @@ function diffHasTable(section) {
 }
 
 function diffTableHeight(diff) {
-  return diff.hunks.reduce((height, hunk) => height + hunkHeaderHeight + hunk.rows.length * diffLineHeight, 0);
+  return diff.hunks.reduce((height, hunk) => height + hunkHeaderHeight + hunkLineCount(hunk) * diffLineHeight, 0);
 }
 
 function placeDiff(section) {
@@ -480,20 +581,15 @@ function renderDiff(section) {
     return;
   }
   const table = document.createElement("div");
-  table.className = "diff-table";
+  table.className = isSplit() ? "diff-table is-split" : "diff-table";
+  if (isSplit()) table.style.setProperty("--half-code", `${widestLine(diff)}ch`);
   section.codeCells = [];
+  let first = 0;
   for (const hunk of diff.hunks) {
-    const header = document.createElement("div");
-    header.className = "diff-hunk";
-    const rows = hunk.rows.map(diffRow);
-    rows.forEach((element, index) => {
-      const row = hunk.rows[index];
-      const cell = element.lastElementChild;
-      section.codeCells.push(cell);
-      if (row.kind !== "removed" && row.kind !== "note" && row.new) codeLines.set(cell, { path: section.file, line: row.new, row: element });
-    });
-    header.textContent = hunk.header;
+    const header = textSpan("diff-hunk", hunk.header);
+    const rows = isSplit() ? splitRows(section, hunk, first) : inlineRows(section, hunk, first);
     table.append(header, ...rows);
+    first += hunk.rows.length;
   }
   section.diffBox.replaceChildren(table);
   paintFind();
@@ -693,6 +789,26 @@ reviewBar.addEventListener("click", (event) => {
   list.scrollTop = target.offsetTop;
 });
 
+const diffViewButtons = [...reviewBar.querySelectorAll(".review-view")];
+
+function renderDiffView() {
+  for (const button of diffViewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === shown.diffView));
+}
+
+for (const button of diffViewButtons) {
+  button.addEventListener("click", () => {
+    if (button.dataset.view === shown.diffView) return;
+    const sections = shownSections();
+    const top = sections[currentSectionIndex(sections)];
+    shown.diffView = button.dataset.view;
+    renderDiffView();
+    for (const section of shown.sections.values()) placeDiff(section);
+    if (top) list.scrollTop = top.offsetTop;
+    paintFind();
+    api(`api/settings?${query({ key: "diff_view", value: shown.diffView })}`, { method: "POST" }).catch(() => {});
+  });
+}
+
 list.addEventListener("scroll", () => {
   renderSteps();
   scheduleMinimap();
@@ -744,7 +860,7 @@ function minimapGeometry() {
   return { strip, slider, offset, farthest, overflow };
 }
 
-function drawMinimapCode(context, text, tokens, y, width, colors, fallback) {
+function drawMinimapCode(context, text, tokens, x, y, width, colors, fallback) {
   let column = 0;
   let index = 0;
   let next = 0;
@@ -752,10 +868,11 @@ function drawMinimapCode(context, text, tokens, y, width, colors, fallback) {
   let runColor = null;
   const flush = (end) => {
     if (runStart < 0) return;
-    const x = minimapInset + runStart * minimapCharWidth;
-    if (x <= width - minimapInset) {
+    const left = x + minimapInset + runStart * minimapCharWidth;
+    const right = x + width - minimapInset;
+    if (left <= right) {
       context.fillStyle = runColor;
-      context.fillRect(x, y + 0.5, Math.min(width - minimapInset - x, (end - runStart) * minimapCharWidth), minimapLineHeight - 1);
+      context.fillRect(left, y + 0.5, Math.min(right - left, (end - runStart) * minimapCharWidth), minimapLineHeight - 1);
     }
     runStart = -1;
   };
@@ -775,18 +892,34 @@ function drawMinimapCode(context, text, tokens, y, width, colors, fallback) {
   flush(column);
 }
 
-function drawMinimapRow(context, row, y, width, colors) {
+function drawMinimapRow(context, row, x, y, width, colors) {
   const tint = row.kind === "added" ? colors.addedRow : row.kind === "removed" ? colors.removedRow : null;
   if (tint) {
     context.fillStyle = tint;
-    context.fillRect(0, y, width, minimapLineHeight);
+    context.fillRect(x, y, width, minimapLineHeight);
   }
   const markColor = row.kind === "added" ? colors.addedMark : colors.removedMark;
   if (tint && row.marks.length) {
     context.fillStyle = markColor;
-    for (const [start, end] of row.marks) context.fillRect(minimapInset + start * minimapCharWidth, y, Math.max(minimapCharWidth, (end - start) * minimapCharWidth), minimapLineHeight);
+    for (const [start, end] of row.marks) {
+      const left = x + minimapInset + start * minimapCharWidth;
+      const room = x + width - left;
+      if (room > 0) context.fillRect(left, y, Math.min(room, Math.max(minimapCharWidth, (end - start) * minimapCharWidth)), minimapLineHeight);
+    }
   }
-  drawMinimapCode(context, row.text, row.tokens ?? [], y, width, colors, row.kind === "note" ? colors.subtle : colors.ink);
+  drawMinimapCode(context, row.text, row.tokens ?? [], x, y, width, colors, row.kind === "note" ? colors.subtle : colors.ink);
+}
+
+function minimapLines(hunk, width) {
+  if (!isSplit()) return hunk.rows.map((row, index) => [{ index, x: 0, width }]);
+  const half = width / 2;
+  return splitLines(hunk).map((line) => {
+    if (line.note !== undefined) return [{ index: line.note, x: 0, width }];
+    const parts = [];
+    if (line.left !== null) parts.push({ index: line.left, x: 0, width: half });
+    if (line.right !== null) parts.push({ index: line.right, x: half, width: half });
+    return parts;
+  });
 }
 
 function drawMinimap() {
@@ -814,31 +947,32 @@ function drawMinimap() {
     const diff = section?.diff;
     if (!diff || !diffHasTable(section)) continue;
     let y = section.diffBox.offsetTop;
-    let line = 0;
+    let first = 0;
     const found = foundLinesOf(element.dataset.path);
     for (const hunk of diff.hunks) {
       if (y > to) break;
-      const hunkBottom = y + hunkHeaderHeight + hunk.rows.length * diffLineHeight;
+      const hunkBottom = y + hunkHeaderHeight + hunkLineCount(hunk) * diffLineHeight;
       if (hunkBottom < from) {
         y = hunkBottom;
-        line += hunk.rows.length;
+        first += hunk.rows.length;
         continue;
       }
       context.fillStyle = colors.hunk;
       context.fillRect(0, y * minimapScale - geometry.offset, width, hunkHeaderHeight * minimapScale);
       y += hunkHeaderHeight;
-      for (const row of hunk.rows) {
+      for (const parts of minimapLines(hunk, width)) {
         if (y > to) break;
         if (y + diffLineHeight >= from) {
-          drawMinimapRow(context, row, y * minimapScale - geometry.offset, width, colors);
-          if (found?.has(line)) {
+          const top = y * minimapScale - geometry.offset;
+          for (const part of parts) drawMinimapRow(context, hunk.rows[part.index], part.x, top, part.width, colors);
+          if (parts.some((part) => found?.has(first + part.index))) {
             context.fillStyle = colors.found;
-            context.fillRect(0, y * minimapScale - geometry.offset, width, minimapLineHeight);
+            context.fillRect(0, top, width, minimapLineHeight);
           }
         }
         y += diffLineHeight;
-        line += 1;
       }
+      first += hunk.rows.length;
     }
   }
   context.fillStyle = colors.edge;
@@ -1725,5 +1859,7 @@ if (fileSorts[savedSettings.file_sort]) shown.sort = savedSettings.file_sort;
 renderSort();
 if (mapBoxButtons.some((button) => button.dataset.boxes === savedSettings.map_boxes)) changeMap.boxes = savedSettings.map_boxes;
 renderMapBoxes();
+if (diffViewButtons.some((button) => button.dataset.view === savedSettings.diff_view)) shown.diffView = savedSettings.diff_view;
+renderDiffView();
 new EventSource("api/events").addEventListener("message", refresh);
 await refresh();
