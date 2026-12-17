@@ -5,10 +5,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 const FALLBACK_SHELL: &str = "/bin/zsh";
-const SECTION_START: &str = "__OBELISK_PATH_START__";
-const SECTION_END: &str = "__OBELISK_PATH_END__";
+const SECTION_START: &str = "__OBELUS_PATH_START__";
+const SECTION_END: &str = "__OBELUS_PATH_END__";
 const PRINT_PATH: &str =
-    "printf '%s' __OBELISK_PATH_START__; printf '%s' \"$PATH\"; printf '%s' __OBELISK_PATH_END__";
+    "printf '%s' __OBELUS_PATH_START__; printf '%s' \"$PATH\"; printf '%s' __OBELUS_PATH_END__";
 const SHELL_START_LIMIT: Duration = Duration::from_secs(10);
 
 fn login_shell() -> PathBuf {
