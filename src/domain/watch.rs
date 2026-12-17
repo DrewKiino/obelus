@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
+use uml::sequences::ChangedFile;
 use uml::{Language, Repo, WatchRecord};
 
 use super::build::Built;
@@ -19,7 +20,9 @@ pub struct State {
     pub branch: String,
     pub compared: Option<String>,
     pub requested: u64,
+    pub listed: u64,
     pub built: u64,
+    pub files: Option<Result<Arc<Vec<ChangedFile>>, String>>,
     pub outcome: Option<Result<Arc<Built>, String>>,
     pub snapshot: Option<Arc<dyn Repo>>,
     pub ended: Option<String>,

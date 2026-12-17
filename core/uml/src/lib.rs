@@ -2,7 +2,7 @@ pub mod graph;
 pub mod ports;
 pub mod sequences;
 
-pub use graph::{build, change_set};
+pub use graph::{Listed, build, change_set, listed};
 pub use ports::{
     Call, Changes, CommitSeries, Comparison, Function, Highlighter, Histories, Language, Languages,
     Liveness, Logged, LoggedCommit, Marks, Place, PlaceKind, Places, PortError, RangeDiff, RefKind,

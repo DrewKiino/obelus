@@ -25,6 +25,7 @@ pub struct Shown {
     pub building: bool,
     pub error: Option<String>,
     pub version: u64,
+    pub mapped: u64,
     pub drawn: bool,
     pub changed: Vec<ChangedFile>,
     pub not_read: Vec<NotRead>,

@@ -373,27 +373,37 @@ impl Drawing {
     }
 }
 
-fn read<'a>(
-    repo: &dyn Repo,
-    languages: &'a mut [Box<dyn Language>],
-) -> Result<(Reading<'a>, Vec<ChangedFile>), PortError> {
+pub struct Listed {
+    changes: IndexMap<String, FileChange>,
+    pub files: Vec<ChangedFile>,
+}
+
+pub fn listed(repo: &dyn Repo) -> Result<Listed, PortError> {
     let changes: IndexMap<String, FileChange> = repo
         .changes()?
         .into_iter()
         .map(|change| (change.path.clone(), change))
         .collect();
-    let files: Vec<ChangedFile> = changes
+    let files = changes
         .values()
         .map(|change| ChangedFile {
             path: change.path.clone(),
             status: file_status(change.kind),
             added: change.added.len(),
             removed: change.removed.len(),
-            language: language_of(languages, &change.path)
-                .map(|index| languages[index].name().to_string()),
+            language: None,
             not_read: None,
         })
         .collect();
+    Ok(Listed { changes, files })
+}
+
+fn read<'a>(
+    repo: &dyn Repo,
+    languages: &'a mut [Box<dyn Language>],
+    listed: Listed,
+) -> Result<(Reading<'a>, Vec<ChangedFile>), PortError> {
+    let Listed { changes, files } = listed;
     let mut moved = IndexSet::new();
     for change in changes.values() {
         moved.extend(moved_lines(repo, change)?);
@@ -411,6 +421,8 @@ fn read<'a>(
     let files: Vec<ChangedFile> = files
         .into_iter()
         .map(|file| ChangedFile {
+            language: language_of(reading.languages, &file.path)
+                .map(|index| reading.languages[index].name().to_string()),
             not_read: reading.not_read.get(&file.path).cloned(),
             ..file
         })
@@ -421,8 +433,9 @@ fn read<'a>(
 pub fn change_set(
     repo: &dyn Repo,
     languages: &mut [Box<dyn Language>],
+    listed: Listed,
 ) -> Result<ChangeSet, PortError> {
-    let (reading, files) = read(repo, languages)?;
+    let (reading, files) = read(repo, languages, listed)?;
     Ok(ChangeSet {
         compared: repo.compared()?,
         files,
@@ -431,7 +444,7 @@ pub fn change_set(
 }
 
 pub fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Sequences, PortError> {
-    let (reading, files) = read(repo, languages)?;
+    let (reading, files) = read(repo, languages, listed(repo)?)?;
     let called: IndexSet<(String, u32)> = reading
         .calls
         .iter()

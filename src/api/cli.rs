@@ -194,7 +194,8 @@ fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String>
         swift_cache: paths.swift_cache(),
     }
     .for_folder(&repo.reading_folder().map_err(|error| error.0)?);
-    let change_set = uml::change_set(&repo, &mut languages).map_err(|error| error.0)?;
+    let listed = uml::listed(&repo).map_err(|error| error.0)?;
+    let change_set = uml::change_set(&repo, &mut languages, listed).map_err(|error| error.0)?;
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let json = serde_json::to_string_pretty(&change_set).map_err(|error| error.to_string())?;

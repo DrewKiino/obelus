@@ -601,7 +601,8 @@ async function drawFiles(watch, ticket) {
     }
     section.large = file.added + file.removed > largeDiffLines;
     showFolding(section);
-    section.note.textContent = file.not_read ? `Calls not read: ${file.not_read}` : "";
+    const notRead = watch.notRead.find((entry) => entry.path === file.path);
+    section.note.textContent = notRead ? `Calls not read: ${notRead.reason}` : "";
     list.append(section.element);
     loadDiff(section, watch);
   }
@@ -1006,9 +1007,9 @@ async function showChangeMap(watch) {
     Object.assign(changeMap, { watchId: null, version: -1, placed: false });
     return;
   }
-  if (watch.id === changeMap.watchId && watch.version === changeMap.version) return;
+  if (watch.id === changeMap.watchId && watch.mapped === changeMap.version) return;
   const fresh = watch.id !== changeMap.watchId;
-  Object.assign(changeMap, { watchId: watch.id, version: watch.version });
+  Object.assign(changeMap, { watchId: watch.id, version: watch.mapped });
   const svg = await changeMapOf(watch.id);
   if (changeMap.watchId !== watch.id) return;
   if (fresh && changeMapCanvas.settleTimer) {

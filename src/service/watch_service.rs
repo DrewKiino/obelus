@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, Weak};
 use draw::Fonts;
 use indexmap::IndexMap;
 use uml::{
-    Changes, Comparison, Highlighter, Histories, Languages, Liveness, Logged, PortError, Repo,
-    Repos, Store, WatchRecord,
+    Changes, Comparison, Highlighter, Histories, Languages, Listed, Liveness, Logged, PortError,
+    Repo, Repos, Store, WatchRecord,
 };
 
 use crate::api::dto::history::{HistoryCommit, HistoryPage};
@@ -48,6 +48,7 @@ fn build(
     repo: &dyn Repo,
     reading: &mut Reading,
     inner: &Weak<Inner>,
+    listed: Listed,
 ) -> Result<Arc<Built>, String> {
     let folder = repo.reading_folder().map_err(|error| error.0)?;
     if reading.folder.as_ref() != Some(&folder) {
@@ -59,7 +60,8 @@ fn build(
             folder: Some(folder),
         };
     }
-    let change_set = uml::change_set(repo, &mut reading.languages).map_err(|error| error.0)?;
+    let change_set =
+        uml::change_set(repo, &mut reading.languages, listed).map_err(|error| error.0)?;
     Built::of(change_set).map(Arc::new)
 }
 
@@ -167,11 +169,25 @@ fn work(
             state.compared = repo.compared().ok();
         }
         observe(&inner);
-        let outcome = build(repo.as_ref(), &mut locked(&languages), &inner);
+        let listing = uml::listed(repo.as_ref()).map_err(|error| error.0);
+        {
+            let mut state = locked(&shared.state);
+            state.files = Some(
+                listing
+                    .as_ref()
+                    .map(|listed| Arc::new(listed.files.clone()))
+                    .map_err(Clone::clone),
+            );
+            state.snapshot = Some(repo.clone());
+            state.listed = target;
+        }
+        shared.settled.notify_all();
+        observe(&inner);
+        let outcome = listing
+            .and_then(|listed| build(repo.as_ref(), &mut locked(&languages), &inner, listed));
         {
             let mut state = locked(&shared.state);
             state.outcome = Some(outcome);
-            state.snapshot = Some(repo);
             state.built = target;
         }
         shared.settled.notify_all();
@@ -498,7 +514,14 @@ impl Watching {
             .values()
             .map(|watch| {
                 let state = locked(&watch.shared.state);
-                let latest = state.outcome.clone();
+                let latest = state
+                    .outcome
+                    .clone()
+                    .filter(|_| state.built == state.listed);
+                let listing_error = match &state.files {
+                    Some(Err(error)) => Some(error.clone()),
+                    _ => None,
+                };
                 Shown {
                     id: watch.record.id.clone(),
                     folder: watch.record.folder.clone(),
@@ -506,14 +529,15 @@ impl Watching {
                     comparison: watch.record.comparison.clone(),
                     branch: state.branch.clone(),
                     building: state.built < state.requested,
-                    error: latest.as_ref().and_then(|outcome| outcome.clone().err()),
-                    version: state.built,
-                    drawn: matches!(latest, Some(Ok(_))),
-                    changed: latest
-                        .as_ref()
-                        .and_then(|outcome| outcome.as_ref().ok())
-                        .map(|built| built.change_set.files.clone())
-                        .unwrap_or_default(),
+                    error: listing_error
+                        .or_else(|| latest.as_ref().and_then(|outcome| outcome.clone().err())),
+                    version: state.listed,
+                    mapped: state.built,
+                    drawn: matches!(state.outcome, Some(Ok(_))),
+                    changed: match &state.files {
+                        Some(Ok(files)) => files.as_ref().clone(),
+                        _ => Vec::new(),
+                    },
                     not_read: latest
                         .and_then(Result::ok)
                         .map(|built| built.not_read.clone())
