@@ -192,6 +192,21 @@ pub struct OverviewLink {
 }
 
 impl Sequences {
+    pub fn single(&self, id: &str) -> Option<Sequences> {
+        let sequence = self.sequences.iter().find(|sequence| sequence.id == id)?;
+        Some(Sequences {
+            baseline: self.baseline.clone(),
+            files: self
+                .files
+                .iter()
+                .filter(|file| sequence.files.contains(&file.path))
+                .cloned()
+                .collect(),
+            sequences: vec![sequence.clone()],
+            overview: Overview::default(),
+        })
+    }
+
     pub fn through_file(&self, path: &str) -> Sequences {
         let sequences: Vec<Sequence> = self
             .sequences

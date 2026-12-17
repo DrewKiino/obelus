@@ -19,7 +19,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Built {
     sequences: Sequences,
     json: String,
-    drawn_files: Vec<String>,
+    drawn_files: Vec<DrawnFile>,
     not_read: Vec<NotRead>,
 }
 
@@ -42,16 +42,46 @@ fn not_read(sequences: &Sequences) -> Vec<NotRead> {
         .collect()
 }
 
-fn drawn_files(sequences: &Sequences) -> Vec<String> {
+#[derive(Clone, Serialize)]
+pub struct Graph {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct DrawnFile {
+    pub path: String,
+    pub graphs: Vec<Graph>,
+}
+
+fn drawn_files(sequences: &Sequences) -> Vec<DrawnFile> {
+    let drawn_in_order: Vec<_> = sequences
+        .sequences
+        .iter()
+        .filter(|sequence| sequence.added)
+        .chain(
+            sequences
+                .sequences
+                .iter()
+                .filter(|sequence| !sequence.added),
+        )
+        .filter(|sequence| !sequence.events.is_empty())
+        .collect();
     sequences
         .files
         .iter()
-        .map(|file| file.path.clone())
-        .filter(|path| {
-            sequences.sequences.iter().any(|sequence| {
-                !sequence.events.is_empty() && sequence.files.iter().any(|file| file == path)
-            })
+        .map(|file| DrawnFile {
+            path: file.path.clone(),
+            graphs: drawn_in_order
+                .iter()
+                .filter(|sequence| sequence.files.contains(&file.path))
+                .map(|sequence| Graph {
+                    id: sequence.id.clone(),
+                    name: sequence.name.clone(),
+                })
+                .collect(),
         })
+        .filter(|file| !file.graphs.is_empty())
         .collect()
 }
 
@@ -108,7 +138,7 @@ pub struct Shown {
     pub error: Option<String>,
     pub version: u64,
     pub drawn: bool,
-    pub files: Vec<String>,
+    pub files: Vec<DrawnFile>,
     pub not_read: Vec<NotRead>,
 }
 
@@ -372,12 +402,13 @@ impl Watching {
         })
     }
 
-    pub fn drawing(&self, id: &str, file: &str) -> Result<String, PortError> {
+    pub fn drawing(&self, id: &str, sequence: &str) -> Result<String, PortError> {
         let built = self.latest(id)?;
-        Ok(diff_core::svg(
-            &built.sequences.through_file(file),
-            Fonts::Named,
-        ))
+        let single = built
+            .sequences
+            .single(sequence)
+            .ok_or_else(|| PortError(format!("watch {id} has no graph {sequence}")))?;
+        Ok(diff_core::svg(&single, Fonts::Named))
     }
 
     pub fn shown(&self) -> Vec<Shown> {

@@ -11,6 +11,7 @@
   --tab-height: 32px;
   --strip-inset: 8px;
   --file-header-height: 36px;
+  --graph-tabs-height: 34px;
   --canvas-fit-margin: 40px;
   --status-height: 26px;
 }
@@ -36,8 +37,17 @@ body.is-empty .files-empty { display: flex; }
 .file-header { position: sticky; top: 0; z-index: 2; box-sizing: border-box; height: var(--file-header-height); display: flex; align-items: center; gap: 8px; padding: 0 var(--strip-inset) 0 14px; background: var(--chrome); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; }
 .file-name { font-weight: 600; }
 .file-folder { color: var(--subtle); font-size: 11px; }
+.file-steps { flex: none; margin-left: auto; display: flex; gap: 2px; }
+.file-step { width: 24px; height: 24px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
+.file-step:hover:not(:disabled) { background: rgba(0, 0, 0, 0.06); color: var(--text); }
+.file-step:disabled { opacity: 0.35; }
+.graph-tabs { position: sticky; top: var(--file-header-height); z-index: 2; box-sizing: border-box; height: var(--graph-tabs-height); display: flex; align-items: center; gap: 4px; padding: 0 var(--strip-inset) 0 10px; overflow-x: auto; scrollbar-width: none; background: var(--canvas); border-bottom: 1px solid var(--border); }
+.graph-tabs::-webkit-scrollbar { display: none; }
+.graph-tab { flex: none; height: 24px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: none; white-space: nowrap; }
+.graph-tab:hover { background: rgba(0, 0, 0, 0.05); }
+.graph-tab.is-active { background: var(--raised); border-color: var(--border); font-weight: 600; }
 .file-not-read { margin: 0; padding: 10px 14px; color: var(--subtle); -webkit-user-select: text; user-select: text; }
-.canvas-viewport { position: relative; overflow: clip; }
+.canvas-viewport { position: relative; overflow: clip; cursor: grab; }
 .canvas-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .canvas-world.is-layered { will-change: transform; }
 .canvas-world svg { display: block; }
