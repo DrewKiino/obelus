@@ -45,6 +45,14 @@ impl Platform {
         }
     }
 
+    pub fn build_folder(self) -> String {
+        let architecture = host_architecture();
+        match self {
+            Platform::Ios => format!("{architecture}-apple-ios-simulator"),
+            Platform::Macos => format!("{architecture}-apple-macosx"),
+        }
+    }
+
     pub fn package_platform(self, version: &str) -> String {
         match self {
             Platform::Ios => format!(".iOS(\"{version}\")"),

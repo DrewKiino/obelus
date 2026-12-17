@@ -24,6 +24,12 @@ const KEPT_WITH_VALUE: [&str; 9] = [
     "-load-plugin-executable",
 ];
 const KEPT_JOINED: [&str; 2] = ["-I/", "-F/"];
+const MODULE_MAP_FLAG: &str = "-fmodule-map-file=";
+const BUILD_FOLDER: &str = ".build";
+const UNREAD_FOLDERS: [&str; 1] = ["repositories"];
+const ARTIFACTS_FOLDER: &str = "artifacts";
+const PACKAGE_INDEX_FOLDER: &str = "index";
+const OBJECT_EXTENSION: &str = "o";
 
 fn normalized(url: &str) -> String {
     url.trim_end_matches('/')
@@ -151,6 +157,91 @@ fn build(folder: &Path, target: &Target, toolchain: &Toolchain) -> Result<Vec<St
     Ok(search_flags(&shell_words(command)))
 }
 
+fn named_paths(flags: &[String]) -> Vec<PathBuf> {
+    flags
+        .iter()
+        .map(|flag| flag.strip_prefix(MODULE_MAP_FLAG).unwrap_or(flag))
+        .chain(flags.iter().filter_map(|flag| {
+            KEPT_JOINED
+                .iter()
+                .find_map(|prefix| flag.strip_prefix(&prefix[..2]))
+        }))
+        .filter(|path| path.starts_with('/'))
+        .map(PathBuf::from)
+        .collect()
+}
+
+fn removed(path: &Path) -> Result<(), PortError> {
+    let outcome = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    outcome.map_err(|error| PortError(format!("{}: {error}", path.display())))
+}
+
+fn children(folder: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect()
+}
+
+fn trim_unnamed(folder: &Path, named: &[PathBuf], depth: usize) -> Result<(), PortError> {
+    for child in children(folder) {
+        let holds_named = named.iter().any(|path| path.starts_with(&child));
+        if !holds_named {
+            removed(&child)?;
+        } else if depth > 1 && child.is_dir() && !named.contains(&child) {
+            trim_unnamed(&child, named, depth - 1)?;
+        }
+    }
+    Ok(())
+}
+
+fn trim_objects(folder: &Path) -> Result<(), PortError> {
+    for child in children(folder) {
+        if child.is_dir() {
+            if child
+                .file_name()
+                .is_some_and(|name| name == PACKAGE_INDEX_FOLDER)
+            {
+                removed(&child)?;
+            } else {
+                trim_objects(&child)?;
+            }
+        } else if child
+            .extension()
+            .is_some_and(|extension| extension == OBJECT_EXTENSION)
+        {
+            removed(&child)?;
+        }
+    }
+    Ok(())
+}
+
+fn trim(folder: &Path, target: &Target, flags: &[String]) -> Result<(), PortError> {
+    let build = folder.join(BUILD_FOLDER);
+    for unread in UNREAD_FOLDERS {
+        let path = build.join(unread);
+        if path.exists() {
+            removed(&path)?;
+        }
+    }
+    let named = named_paths(flags);
+    let artifacts = build.join(ARTIFACTS_FOLDER);
+    if artifacts.is_dir() {
+        trim_unnamed(&artifacts, &named, 4)?;
+    }
+    let architecture_build = build.join(target.platform.build_folder());
+    if architecture_build.is_dir() {
+        trim_objects(&architecture_build)?;
+    }
+    Ok(())
+}
+
 pub fn search_paths(
     cache: &Path,
     project: &XcodeProject,
@@ -199,6 +290,7 @@ pub fn search_paths(
         "",
     )?;
     let flags = build(&folder, target, toolchain)?;
+    trim(&folder, target, &flags)?;
     written(
         &flags_file,
         &serde_json::to_string(&flags).map_err(|error| PortError(error.to_string()))?,
