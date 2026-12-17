@@ -13,6 +13,7 @@ const viewSettleDelay = 150;
 const wheelLineHeight = 16;
 
 const tabs = document.querySelector(".tabs");
+const fileTabs = document.querySelector(".file-tabs");
 const viewport = document.querySelector(".canvas-viewport");
 const world = document.querySelector(".canvas-world");
 const zoomLevelLabel = document.querySelector(".zoom-level");
@@ -20,7 +21,7 @@ const statusLine = document.querySelector(".status-line");
 
 const canvas = { view: { x: 0, y: 0, z: 1 }, frame: 0, animation: 0, settleTimer: 0, zoomLabel: "" };
 const pointer = { pan: null, spaceHeld: false, gestureStartZoom: null };
-const shown = { watches: [], activeId: null, drawnId: null, drawnSvg: null, views: new Map() };
+const shown = { watches: [], activeId: null, activeFiles: new Map(), drawnKey: null, drawnVersion: -1, drawnEmpty: true, views: new Map(), ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -57,7 +58,7 @@ function flushView() {
 function settleView() {
   canvas.settleTimer = 0;
   world.classList.remove("is-layered");
-  if (shown.drawnId) shown.views.set(shown.drawnId, { ...canvas.view });
+  if (shown.drawnKey) shown.views.set(shown.drawnKey, { ...canvas.view });
 }
 
 function stopViewAnimation() {
@@ -234,7 +235,7 @@ window.addEventListener("mouseup", () => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (!shown.drawnId) return;
+  if (!shown.drawnKey) return;
   const action = keyAction(event);
   if (!action) return;
   event.preventDefault();
@@ -262,6 +263,15 @@ function tabTitle(watch) {
   return watch.branch && watch.branch !== "HEAD" ? watch.branch : folderName(watch.folder);
 }
 
+function viewKey(id, file) {
+  return `${id}\n${file ?? ""}`;
+}
+
+function activeFileOf(watch) {
+  const file = shown.activeFiles.get(watch.id) ?? null;
+  return file !== null && watch.files.includes(file) ? file : null;
+}
+
 function renderTabs() {
   tabs.replaceChildren(...shown.watches.map((watch) => {
     const tab = document.createElement("div");
@@ -287,6 +297,40 @@ function renderTabs() {
   }));
 }
 
+function fileTab(label, folder, file, active) {
+  const tab = document.createElement("button");
+  tab.type = "button";
+  tab.className = "file-tab" + (active ? " is-active" : "");
+  tab.dataset.file = file ?? "";
+  if (file) tab.title = file;
+  const name = document.createElement("span");
+  name.className = "file-name";
+  name.textContent = label;
+  tab.append(name);
+  if (folder) {
+    const where = document.createElement("span");
+    where.className = "file-folder";
+    where.textContent = folder;
+    tab.append(where);
+  }
+  return tab;
+}
+
+function renderFileTabs(watch) {
+  if (!watch) {
+    fileTabs.replaceChildren();
+    return;
+  }
+  const active = activeFileOf(watch);
+  fileTabs.replaceChildren(
+    fileTab("All", "", null, active === null),
+    ...watch.files.map((file) => {
+      const slash = file.lastIndexOf("/");
+      return fileTab(file.slice(slash + 1), slash > 0 ? file.slice(0, slash) : "", file, file === active);
+    })
+  );
+}
+
 function statusOf(watch) {
   if (watch.building) return "Drawing the changes";
   if (watch.error) return watch.error;
@@ -306,51 +350,59 @@ function renderStatus(watch) {
   statusLine.replaceChildren(where, state);
 }
 
-function drawActive(watch) {
-  if (!watch) {
-    world.replaceChildren();
-    shown.drawnId = null;
-    shown.drawnSvg = null;
-    return;
+function leaveDrawn() {
+  if (!shown.drawnKey) return;
+  if (canvas.settleTimer) {
+    clearTimeout(canvas.settleTimer);
+    settleView();
   }
-  const switched = watch.id !== shown.drawnId;
-  if (!switched && watch.svg === shown.drawnSvg) return;
-  if (switched && shown.drawnId) {
-    if (canvas.settleTimer) {
-      clearTimeout(canvas.settleTimer);
-      settleView();
-    }
-    stopViewAnimation();
-  }
-  world.innerHTML = watch.svg || "";
-  shown.drawnSvg = watch.svg;
-  shown.drawnId = watch.id;
-  if (!switched) return;
-  const saved = shown.views.get(watch.id);
-  setView(saved || fittedView());
-  flushView();
-  if (!saved && watch.svg) shown.views.set(watch.id, { ...canvas.view });
+  stopViewAnimation();
 }
 
-function fitWhenFirstDrawn(watch, drawnEmpty) {
-  if (!drawnEmpty || !watch.svg) return;
-  setView(fittedView());
+function showView(key, fitted) {
+  const saved = fitted ? null : shown.views.get(key);
+  setView(saved || fittedView());
   flushView();
-  shown.views.set(watch.id, { ...canvas.view });
+  shown.views.set(key, { ...canvas.view });
+}
+
+async function drawActive(watch, ticket) {
+  if (!watch) {
+    world.replaceChildren();
+    shown.drawnKey = null;
+    return;
+  }
+  const file = activeFileOf(watch);
+  const key = viewKey(watch.id, file);
+  const switched = key !== shown.drawnKey;
+  if (!switched && watch.version === shown.drawnVersion) return;
+  const svg = watch.drawn ? await invoke("drawing", { id: watch.id, file }) : "";
+  if (ticket !== shown.ticket) return;
+  if (switched) leaveDrawn();
+  const wasEmpty = shown.drawnEmpty;
+  world.innerHTML = svg;
+  shown.drawnKey = key;
+  shown.drawnVersion = watch.version;
+  shown.drawnEmpty = !svg;
+  if (switched) showView(key, false);
+  else if (wasEmpty && svg) showView(key, true);
 }
 
 async function refresh() {
-  shown.watches = await invoke("watches");
-  const ids = new Set(shown.watches.map((watch) => watch.id));
-  for (const id of shown.views.keys()) if (!ids.has(id)) shown.views.delete(id);
-  if (!ids.has(shown.activeId)) shown.activeId = shown.watches[0]?.id ?? null;
-  const active = shown.watches.find((watch) => watch.id === shown.activeId);
-  const drawnEmpty = Boolean(active && active.id === shown.drawnId && !shown.drawnSvg);
+  const ticket = ++shown.ticket;
+  const watches = await invoke("watches");
+  if (ticket !== shown.ticket) return;
+  shown.watches = watches;
+  const ids = new Set(watches.map((watch) => watch.id));
+  for (const key of shown.views.keys()) if (!ids.has(key.split("\n")[0])) shown.views.delete(key);
+  for (const id of shown.activeFiles.keys()) if (!ids.has(id)) shown.activeFiles.delete(id);
+  if (!ids.has(shown.activeId)) shown.activeId = watches[0]?.id ?? null;
+  const active = watches.find((watch) => watch.id === shown.activeId);
   document.body.classList.toggle("is-empty", !active);
   renderTabs();
-  drawActive(active);
-  fitWhenFirstDrawn(active, drawnEmpty);
+  renderFileTabs(active);
   renderStatus(active);
+  await drawActive(active, ticket);
 }
 
 tabs.addEventListener("click", async (event) => {
@@ -364,8 +416,21 @@ tabs.addEventListener("click", async (event) => {
   await refresh();
 });
 
+fileTabs.addEventListener("click", async (event) => {
+  const tab = event.target.closest(".file-tab");
+  if (!tab || !shown.activeId) return;
+  shown.activeFiles.set(shown.activeId, tab.dataset.file || null);
+  await refresh();
+});
+
+fileTabs.addEventListener("wheel", (event) => {
+  if (event.deltaX || !event.deltaY) return;
+  event.preventDefault();
+  fileTabs.scrollLeft += wheelPixels(event, event.deltaY);
+}, { passive: false });
+
 new ResizeObserver(() => {
-  if (!shown.drawnId) return;
+  if (!shown.drawnKey) return;
   flushView();
 }).observe(viewport);
 

@@ -11,6 +11,8 @@
   --tab-strip-height: 40px;
   --tab-height: 32px;
   --strip-inset: 8px;
+  --file-strip-height: 34px;
+  --file-tab-height: 24px;
   --status-height: 26px;
 }
 html, body { margin: 0; height: 100%; overflow: hidden; }
@@ -25,6 +27,14 @@ button { font: inherit; color: inherit; }
 .tab-names { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .tab-branch { font-weight: 600; line-height: 14px; white-space: nowrap; }
 .tab-folder { color: var(--subtle); font-size: 11px; line-height: 13px; white-space: nowrap; }
+.file-tabs { flex: none; box-sizing: border-box; height: var(--file-strip-height); display: flex; align-items: center; gap: 4px; padding: 0 var(--strip-inset); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--canvas); border-bottom: 1px solid var(--border); }
+.file-tabs::-webkit-scrollbar { display: none; }
+body.is-empty .file-tabs { display: none; }
+.file-tab { flex: none; box-sizing: border-box; height: var(--file-tab-height); display: flex; align-items: baseline; gap: 6px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: none; white-space: nowrap; cursor: default; }
+.file-tab:hover { background: rgba(0, 0, 0, 0.04); }
+.file-tab.is-active { background: var(--raised); border-color: var(--border); }
+.file-name { font-weight: 600; }
+.file-folder { color: var(--subtle); font-size: 11px; }
 .tab-close { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
 .tab-close:hover { background: rgba(0, 0, 0, 0.08); color: var(--text); }
 .canvas-viewport { position: relative; flex: 1 1 0; min-height: 0; overflow: clip; }

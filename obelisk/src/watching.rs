@@ -3,7 +3,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
 use diff_core::{
-    Changes, Fonts, Language, Languages, Liveness, PortError, Repo, Repos, Store, WatchRecord,
+    Changes, Fonts, Language, Languages, Liveness, PortError, Repo, Repos, Sequences, Store,
+    WatchRecord,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -16,6 +17,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[derive(Clone)]
 struct Built {
+    sequences: Sequences,
     json: String,
     svg: String,
 }
@@ -25,7 +27,7 @@ struct State {
     branch: String,
     requested: u64,
     built: u64,
-    outcome: Option<Result<Built, String>>,
+    outcome: Option<Result<Arc<Built>, String>>,
     ended: Option<String>,
 }
 
@@ -71,7 +73,9 @@ pub struct Shown {
     pub branch: String,
     pub building: bool,
     pub error: Option<String>,
-    pub svg: Option<String>,
+    pub version: u64,
+    pub drawn: bool,
+    pub files: Vec<String>,
 }
 
 pub struct Ports {
@@ -100,13 +104,14 @@ fn build(
     repo: &dyn Repo,
     baseline: &str,
     languages: &mut [Box<dyn Language>],
-) -> Result<Built, String> {
+) -> Result<Arc<Built>, String> {
     let sequences = diff_core::build(repo, baseline, languages).map_err(|error| error.0)?;
     let json = serde_json::to_string_pretty(&sequences).map_err(|error| error.to_string())?;
-    Ok(Built {
-        json,
+    Ok(Arc::new(Built {
         svg: diff_core::svg(&sequences, Fonts::Named),
-    })
+        json,
+        sequences,
+    }))
 }
 
 fn work(
@@ -302,6 +307,23 @@ impl Watching {
         }
     }
 
+    pub fn drawing(&self, id: &str, file: Option<&str>) -> Result<String, PortError> {
+        let shared = locked(&self.inner.watches)
+            .get(id)
+            .map(|watch| watch.shared.clone())
+            .ok_or_else(|| PortError(format!("no watch has id {id}")))?;
+        let latest = locked(&shared.state).outcome.clone();
+        let built = match latest {
+            Some(Ok(built)) => built,
+            Some(Err(error)) => return Err(PortError(error)),
+            None => return Err(PortError(format!("watch {id} has no graph yet"))),
+        };
+        Ok(match file {
+            None => built.svg.clone(),
+            Some(path) => diff_core::svg(&built.sequences.through_file(path), Fonts::Named),
+        })
+    }
+
     pub fn shown(&self) -> Vec<Shown> {
         locked(&self.inner.watches)
             .values()
@@ -315,9 +337,19 @@ impl Watching {
                     branch: state.branch.clone(),
                     building: state.built < state.requested,
                     error: latest.as_ref().and_then(|outcome| outcome.clone().err()),
-                    svg: latest
-                        .and_then(|outcome| outcome.ok())
-                        .map(|built| built.svg),
+                    version: state.built,
+                    drawn: matches!(latest, Some(Ok(_))),
+                    files: latest
+                        .and_then(Result::ok)
+                        .map(|built| {
+                            built
+                                .sequences
+                                .files
+                                .iter()
+                                .map(|file| file.path.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 }
             })
             .collect()

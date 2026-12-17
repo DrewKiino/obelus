@@ -32,6 +32,8 @@ pub struct Sequence {
     pub lifelines: Vec<Lifeline>,
     #[serde(default)]
     pub events: Vec<Event>,
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -188,6 +190,39 @@ pub struct OverviewLink {
 }
 
 impl Sequences {
+    pub fn through_file(&self, path: &str) -> Sequences {
+        let sequences: Vec<Sequence> = self
+            .sequences
+            .iter()
+            .filter(|sequence| sequence.files.iter().any(|file| file == path))
+            .cloned()
+            .collect();
+        let kept: Vec<&str> = sequences
+            .iter()
+            .map(|sequence| sequence.id.as_str())
+            .collect();
+        Sequences {
+            baseline: self.baseline.clone(),
+            files: self
+                .files
+                .iter()
+                .filter(|file| file.path == path)
+                .cloned()
+                .collect(),
+            overview: Overview {
+                rows: self
+                    .overview
+                    .rows
+                    .iter()
+                    .filter(|row| kept.contains(&row.sequence.as_str()))
+                    .cloned()
+                    .collect(),
+                links: Vec::new(),
+            },
+            sequences,
+        }
+    }
+
     pub fn overview_rows(&self) -> Vec<&OverviewRow> {
         let order: Vec<&str> = self.sequences.iter().map(|s| s.id.as_str()).collect();
         let drawn: Vec<&str> = self

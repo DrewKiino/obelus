@@ -23,6 +23,17 @@ fn stop_watching(watching: State<'_, Watching>, id: String) -> Result<(), String
 }
 
 #[tauri::command]
+fn drawing(
+    watching: State<'_, Watching>,
+    id: String,
+    file: Option<String>,
+) -> Result<String, String> {
+    watching
+        .drawing(&id, file.as_deref())
+        .map_err(|error| error.0)
+}
+
+#[tauri::command]
 fn font_faces() -> String {
     diff_core::font_faces_css()
 }
@@ -56,7 +67,12 @@ pub fn run() -> Result<(), String> {
             app.manage(watching);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![watches, stop_watching, font_faces])
+        .invoke_handler(tauri::generate_handler![
+            watches,
+            stop_watching,
+            drawing,
+            font_faces
+        ])
         .run(tauri::generate_context!())
         .map_err(|error| error.to_string())
 }

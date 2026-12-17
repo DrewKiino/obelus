@@ -1,4 +1,4 @@
-const APP_COMMANDS: &[&str] = &["watches", "stop_watching", "font_faces"];
+const APP_COMMANDS: &[&str] = &["watches", "stop_watching", "drawing", "font_faces"];
 
 fn main() {
     tauri_build::try_build(

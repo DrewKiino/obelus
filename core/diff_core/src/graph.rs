@@ -167,12 +167,14 @@ struct Drawing {
     lifelines: IndexMap<String, (Lifeline, Vec<Status>, String)>,
     events: Vec<Event>,
     reached: IndexSet<(String, u32)>,
+    files: IndexSet<String>,
 }
 
 impl Drawing {
     fn lifeline(&mut self, function: &Function, status: Status) -> String {
         let holder = function.holder();
         let id = slug(&holder);
+        self.files.insert(function.path.clone());
         let file = function.path.rsplit('/').next().unwrap_or(&function.path);
         let subtitle = match &function.container {
             Some(container) if !file.starts_with(container.as_str()) => file.to_string(),
@@ -364,6 +366,7 @@ pub fn build(
             lifelines: IndexMap::new(),
             events: Vec::new(),
             reached: IndexSet::new(),
+            files: IndexSet::new(),
         };
         drawing.walk(&reading, &function);
         covered.extend(drawing.reached.iter().cloned());
@@ -374,6 +377,7 @@ pub fn build(
             added: touched.status == Status::New,
             lifelines: drawing.finished_lifelines(),
             events: drawing.events.clone(),
+            files: drawing.files.iter().cloned().collect(),
         };
         rows.push(drawing.overview_row(&sequence));
         sequences.push(sequence);
