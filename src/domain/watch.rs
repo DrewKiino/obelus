@@ -10,7 +10,7 @@ pub type SharedLanguages = Arc<Mutex<Vec<Box<dyn Language>>>>;
 #[derive(Default)]
 pub struct State {
     pub branch: String,
-    pub floor: Option<String>,
+    pub compared: Option<String>,
     pub requested: u64,
     pub built: u64,
     pub outcome: Option<Result<Arc<Built>, String>>,

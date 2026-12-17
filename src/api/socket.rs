@@ -5,10 +5,11 @@ use draw::Fonts;
 use serde_json::Value;
 
 use crate::api::dto::protocol::{
-    DRAW, LIST_WATCHES, READ_GRAPH, SET_RANGE, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply,
-    decode, encode,
+    DRAW, LIST_WATCHES, READ_GRAPH, SET_COMPARISON, START_WATCHING, STOP_WATCHING, ToolCall,
+    ToolReply, decode, encode,
 };
 use crate::service::watch_service::Watching;
+use uml::Comparison;
 
 const EMBEDDED_FONTS: &str = "embedded";
 
@@ -23,6 +24,11 @@ fn optional_argument<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
     arguments[name].as_str().filter(|value| !value.is_empty())
 }
 
+fn comparison_argument(arguments: &Value) -> Result<Comparison, String> {
+    serde_json::from_value(arguments["comparison"].clone())
+        .map_err(|error| format!("comparison: {error}"))
+}
+
 fn file_argument(arguments: &Value) -> Option<&str> {
     optional_argument(arguments, "file")
 }
@@ -31,20 +37,20 @@ fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
     let arguments = &call.arguments;
     match call.tool.as_str() {
         START_WATCHING => {
+            let comparison = match arguments.get("comparison") {
+                None | Some(Value::Null) => Comparison::default(),
+                Some(_) => comparison_argument(arguments)?,
+            };
             let started = watching
-                .start(
-                    text_argument(arguments, "folder")?,
-                    text_argument(arguments, "baseline")?,
-                )
+                .start(text_argument(arguments, "folder")?, &comparison)
                 .map_err(|error| error.0)?;
             serde_json::to_string_pretty(&started).map_err(|error| error.to_string())
         }
-        SET_RANGE => {
+        SET_COMPARISON => {
             let started = watching
-                .set_range(
+                .set_comparison(
                     text_argument(arguments, "id")?,
-                    optional_argument(arguments, "floor"),
-                    optional_argument(arguments, "ceiling"),
+                    &comparison_argument(arguments)?,
                 )
                 .map_err(|error| error.0)?;
             serde_json::to_string_pretty(&started).map_err(|error| error.to_string())

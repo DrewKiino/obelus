@@ -42,7 +42,7 @@ fn moved_lines(repo: &dyn Repo, change: &FileChange) -> Result<Vec<(String, u32)
         return Ok(Vec::new());
     }
     let (Some(before), Some(after)) = (
-        repo.baseline_lines(&change.path)?,
+        repo.older_lines(&change.path)?,
         repo.folder_lines(&change.path)?,
     ) else {
         return Ok(Vec::new());
@@ -373,11 +373,7 @@ impl Drawing {
     }
 }
 
-pub fn build(
-    repo: &dyn Repo,
-    baseline: &str,
-    languages: &mut [Box<dyn Language>],
-) -> Result<Sequences, PortError> {
+pub fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Sequences, PortError> {
     let changes: IndexMap<String, FileChange> = repo
         .changes()?
         .into_iter()
@@ -473,7 +469,7 @@ pub fn build(
         sequences.push(sequence);
     }
     Ok(Sequences {
-        baseline: baseline.to_string(),
+        compared: repo.compared()?,
         files,
         components: reading.components(),
         sequences,

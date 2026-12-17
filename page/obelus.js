@@ -457,7 +457,7 @@ function diffRow(row) {
   next.textContent = row.new ?? "";
   const sign = document.createElement("span");
   sign.className = "diff-sign";
-  sign.textContent = diffSigns[row.kind];
+  sign.textContent = row.inner ? `${diffSigns[row.kind]}${diffSigns[row.inner]}` : diffSigns[row.kind];
   element.append(old, next, sign, diffCode(row));
   return element;
 }

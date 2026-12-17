@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sequences {
-    pub baseline: String,
+    pub compared: String,
     #[serde(default)]
     pub files: Vec<ChangedFile>,
     #[serde(default)]
@@ -220,7 +220,7 @@ impl Sequences {
     pub fn single(&self, id: &str) -> Option<Sequences> {
         let sequence = self.sequences.iter().find(|sequence| sequence.id == id)?;
         Some(Sequences {
-            baseline: self.baseline.clone(),
+            compared: self.compared.clone(),
             files: self
                 .files
                 .iter()
@@ -245,7 +245,7 @@ impl Sequences {
             .map(|sequence| sequence.id.as_str())
             .collect();
         Sequences {
-            baseline: self.baseline.clone(),
+            compared: self.compared.clone(),
             files: self
                 .files
                 .iter()

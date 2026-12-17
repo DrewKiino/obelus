@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, Weak};
 use draw::Fonts;
 use indexmap::IndexMap;
 use uml::{
-    Changes, Highlighter, Language, Languages, Liveness, PortError, Range, Repo, Repos, Store,
+    Changes, Comparison, Highlighter, Language, Languages, Liveness, PortError, Repo, Repos, Store,
     WatchRecord,
 };
 
@@ -13,8 +13,6 @@ use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
 use crate::domain::watch::{Shared, SharedLanguages, Signal, Watch};
-
-const SHORT_SHA: usize = 10;
 
 pub struct Ports {
     pub store: Box<dyn Store>,
@@ -35,26 +33,23 @@ pub struct Watching {
     inner: Arc<Inner>,
 }
 
-fn short(sha: &str) -> String {
-    sha.chars().take(SHORT_SHA).collect()
-}
-
 fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Arc<Built>, String> {
-    let floor = repo.floor().map_err(|error| error.0)?;
-    let sequences = uml::build(repo, &floor, languages).map_err(|error| error.0)?;
+    let sequences = uml::build(repo, languages).map_err(|error| error.0)?;
     Built::of(sequences).map(Arc::new)
 }
 
-fn range_shown(range: &Range, floor: Option<&str>) -> String {
-    let floor = match (&range.floor, floor) {
-        (Some(floor), _) => short(floor),
-        (None, Some(pushed)) => format!("{} (pushed)", short(pushed)),
-        (None, None) => "the pushed commit".to_string(),
-    };
-    match &range.ceiling {
-        None => format!("since {floor}"),
-        Some(ceiling) => format!("{floor}..{}", short(ceiling)),
+fn comparison_shown(comparison: &Comparison, compared: Option<&str>) -> String {
+    match compared {
+        Some(compared) => format!("{} ({compared})", comparison.label()),
+        None => comparison.label(),
     }
+}
+
+fn opened(inner: &Inner, record: &WatchRecord) -> Box<dyn Repo> {
+    inner
+        .ports
+        .repos
+        .open(Path::new(&record.folder), &record.comparison.range_diff())
 }
 
 fn work(
@@ -73,12 +68,7 @@ fn work(
             break "the watch stopped".to_string();
         }
         let target = locked(&shared.state).requested;
-        let Some(repo) = inner.upgrade().map(|inner| {
-            inner
-                .ports
-                .repos
-                .open(Path::new(&record.folder), &record.range)
-        }) else {
+        let Some(repo) = inner.upgrade().map(|inner| opened(&inner, &record)) else {
             break "the watch stopped".to_string();
         };
         let branch = match repo.liveness() {
@@ -93,7 +83,7 @@ fn work(
         {
             let mut state = locked(&shared.state);
             state.branch = branch;
-            state.floor = repo.floor().ok();
+            state.compared = repo.compared().ok();
         }
         observe(&inner);
         let outcome = build(repo.as_ref(), &mut locked(&languages));
@@ -128,8 +118,8 @@ fn started(record: WatchRecord, repo: &dyn Repo, branch: String) -> Started {
     Started {
         id: record.id,
         folder: record.folder,
-        floor: repo.floor().ok(),
-        ceiling: record.range.ceiling,
+        comparison: record.comparison,
+        compared: repo.compared().ok(),
         branch,
     }
 }
@@ -147,11 +137,7 @@ impl Watching {
 
     pub fn restore(&self) -> Result<(), PortError> {
         for record in self.inner.ports.store.watches()? {
-            let repo = self
-                .inner
-                .ports
-                .repos
-                .open(Path::new(&record.folder), &record.range);
+            let repo = opened(&self.inner, &record);
             match repo.liveness() {
                 Liveness::Gone { .. } => self.inner.ports.store.remove(&record.id)?,
                 Liveness::Live { .. } => {
@@ -204,24 +190,25 @@ impl Watching {
         Ok(())
     }
 
-    pub fn start(&self, folder: &str, baseline: &str) -> Result<Started, PortError> {
+    pub fn start(&self, folder: &str, comparison: &Comparison) -> Result<Started, PortError> {
         let folder = PathBuf::from(folder)
             .canonicalize()
             .map_err(|error| PortError(format!("{folder}: {error}")))?;
-        let range = Range {
-            floor: Some(self.inner.ports.repos.resolve(&folder, baseline)?),
-            ceiling: None,
-        };
-        let repo = self.inner.ports.repos.open(&folder, &range);
+        let repo = self
+            .inner
+            .ports
+            .repos
+            .open(&folder, &comparison.range_diff());
         let branch = match repo.liveness() {
             Liveness::Gone { reason } => return Err(PortError(reason)),
             Liveness::Live { branch } => branch,
         };
+        repo.compared()?;
         let record = self
             .inner
             .ports
             .store
-            .add(&folder.to_string_lossy(), &range)?;
+            .add(&folder.to_string_lossy(), comparison)?;
         if !locked(&self.inner.watches).contains_key(&record.id) {
             if let Err(error) = self.begin(record.clone(), repo.as_ref()) {
                 let _ = self.inner.ports.store.remove(&record.id);
@@ -232,33 +219,19 @@ impl Watching {
         Ok(started(record, repo.as_ref(), branch))
     }
 
-    pub fn set_range(
-        &self,
-        id: &str,
-        floor: Option<&str>,
-        ceiling: Option<&str>,
-    ) -> Result<Started, PortError> {
+    pub fn set_comparison(&self, id: &str, comparison: &Comparison) -> Result<Started, PortError> {
         let (record, _) = self.record_of(id)?;
-        let folder = PathBuf::from(&record.folder);
-        let resolved = |revision: Option<&str>| {
-            revision
-                .map(|revision| self.inner.ports.repos.resolve(&folder, revision))
-                .transpose()
-        };
         let record = WatchRecord {
-            range: Range {
-                floor: resolved(floor)?,
-                ceiling: resolved(ceiling)?,
-            },
+            comparison: comparison.clone(),
             ..record
         };
-        let repo = self.inner.ports.repos.open(&folder, &record.range);
+        let repo = opened(&self.inner, &record);
         let branch = match repo.liveness() {
             Liveness::Gone { reason } => return Err(PortError(reason)),
             Liveness::Live { branch } => branch,
         };
-        repo.floor()?;
-        self.inner.ports.store.set_range(id, &record.range)?;
+        repo.compared()?;
+        self.inner.ports.store.set_comparison(id, comparison)?;
         let replaced = locked(&self.inner.watches).shift_remove(id);
         drop(replaced);
         if let Err(error) = self.begin(record.clone(), repo.as_ref()) {
@@ -282,11 +255,7 @@ impl Watching {
             .get(id)
             .map(|watch| (watch.record.clone(), watch.shared.clone()))
             .ok_or_else(|| PortError(format!("no watch has id {id}")))?;
-        let repo = self
-            .inner
-            .ports
-            .repos
-            .open(Path::new(&record.folder), &record.range);
+        let repo = opened(&self.inner, &record);
         if let Liveness::Gone { reason } = repo.liveness() {
             self.inner.forget(id);
             return Err(PortError(format!("watch {id} stopped: {reason}")));
@@ -340,13 +309,8 @@ impl Watching {
 
     pub fn diff(&self, id: &str, file: &str) -> Result<String, PortError> {
         let (record, _) = self.record_of(id)?;
-        let repo = self
-            .inner
-            .ports
-            .repos
-            .open(Path::new(&record.folder), &record.range);
-        let patch = repo.patch(file, diff::review::REVIEW_CONTEXT_LINES)?;
-        let mut diff = diff::review::file_diff(&patch);
+        let repo = opened(&self.inner, &record);
+        let mut diff = repo.file_diff(file, diff::review::REVIEW_CONTEXT_LINES)?;
         let tokens_of = |lines: Option<Vec<String>>| {
             lines
                 .map(|lines| self.inner.ports.highlighter.tokens(file, &lines.join("\n")))
@@ -354,7 +318,7 @@ impl Watching {
         };
         diff::review::paint(
             &mut diff,
-            &tokens_of(repo.baseline_lines(file)?),
+            &tokens_of(repo.older_lines(file)?),
             &tokens_of(repo.folder_lines(file)?),
         );
         serde_json::to_string(&diff).map_err(|error| PortError(error.to_string()))
@@ -386,11 +350,7 @@ impl Watching {
 
     pub fn file(&self, id: &str, file: &str) -> Result<String, PortError> {
         let (record, _) = self.record_of(id)?;
-        let repo = self
-            .inner
-            .ports
-            .repos
-            .open(Path::new(&record.folder), &record.range);
+        let repo = opened(&self.inner, &record);
         let folder = repo.reading_folder()?;
         let inside = folder
             .join(file)
@@ -434,7 +394,7 @@ impl Watching {
                 Shown {
                     id: watch.record.id.clone(),
                     folder: watch.record.folder.clone(),
-                    range: range_shown(&watch.record.range, state.floor.as_deref()),
+                    range: comparison_shown(&watch.record.comparison, state.compared.as_deref()),
                     branch: state.branch.clone(),
                     building: state.built < state.requested,
                     error: latest.as_ref().and_then(|outcome| outcome.clone().err()),

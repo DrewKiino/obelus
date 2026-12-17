@@ -1,3 +1,4 @@
+pub mod interdiff;
 pub mod review;
 
 use indexmap::{IndexMap, IndexSet};
@@ -55,7 +56,7 @@ impl FileChange {
     }
 }
 
-fn path_after(line: &str, prefix: &str) -> Option<String> {
+pub(crate) fn path_after(line: &str, prefix: &str) -> Option<String> {
     let path = line.strip_prefix(prefix)?;
     if path == "/dev/null" {
         return None;

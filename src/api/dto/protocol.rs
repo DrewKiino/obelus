@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub const SERVER_NAME: &str = "obelus";
 pub const START_WATCHING: &str = "start_watching";
 pub const STOP_WATCHING: &str = "stop_watching";
-pub const SET_RANGE: &str = "set_range";
+pub const SET_COMPARISON: &str = "set_comparison";
 pub const READ_GRAPH: &str = "read_graph";
 pub const LIST_WATCHES: &str = "list_watches";
 pub const DRAW: &str = "draw";
@@ -32,34 +32,57 @@ impl ToolReply {
 }
 
 pub fn instructions() -> &'static str {
-    "Obelus draws what changed in a git checkout since a baseline commit, as sequence diagrams of the changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder and the commit your work started from; Obelus keeps its graph current as files change and shows it on a page the user opens from `obelus serve`. Read the graph as JSON to see which functions you changed and what they call."
+    "Obelus draws what changed in a git checkout, as sequence diagrams of the changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps its graph current as files change and shows it on a page the user opens from `obelus serve`. Read the graph as JSON to see which functions changed and what they call."
+}
+
+fn comparison_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Which changes count. mode onlyUncommitted: the work not committed yet. mode onlyUnpushed: every commit not pushed yet, and the work not committed. mode againstRebase: how the branch's own commits and uncommitted work differ from the commits pushed before a rebase, onto the branch given in onto (origin/HEAD when left out). mode rangeDiff: the commits from new.base to new.tip (the folder as it is now when tip is left out), and with old, how they differ from the commits from old.base to old.tip. Every commit name is a sha, branch, tag or git revision such as HEAD or @{upstream}, and it is looked up again on every redraw.",
+        "properties": {
+            "mode": {"type": "string", "enum": ["onlyUncommitted", "onlyUnpushed", "againstRebase", "rangeDiff"]},
+            "onto": {"type": "string", "description": "againstRebase only: the branch the rebase moved the work onto."},
+            "old": {
+                "type": "object",
+                "description": "rangeDiff only: the earlier series of commits.",
+                "properties": {"base": {"type": "string"}, "tip": {"type": "string"}},
+                "required": ["base", "tip"]
+            },
+            "new": {
+                "type": "object",
+                "description": "rangeDiff only: the later series of commits. Leave tip out for the folder as it is now.",
+                "properties": {"base": {"type": "string"}, "tip": {"type": "string"}},
+                "required": ["base"]
+            }
+        },
+        "required": ["mode"]
+    })
 }
 
 pub fn tools() -> Value {
     json!([
         {
             "name": START_WATCHING,
-            "description": "Start watching a git checkout. Obelus compares the folder (committed, uncommitted and untracked files) with the baseline commit and keeps a graph of the changed functions and their calls current. Starting the same folder and baseline again returns the same watch. The watch stays until the user closes it, stop_watching is called, or the folder, its git checkout or the baseline commit is gone.",
+            "description": "Start watching a git checkout and keep a graph of the changed functions and their calls current. Starting the same folder and comparison again returns the same watch. The watch stays until the user closes it, stop_watching is called, or the folder or its git checkout is gone.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "folder": {"type": "string", "description": "Absolute path of the git checkout or worktree."},
-                    "baseline": {"type": "string", "description": "The commit the work started from: a sha, branch or tag that names a commit, such as the commit a worktree was made from."}
+                    "comparison": comparison_schema()
                 },
-                "required": ["folder", "baseline"]
+                "required": ["folder"]
             }
         },
         {
-            "name": SET_RANGE,
-            "description": "Set the commits a watch compares, keeping its id. The floor is the older side and the ceiling the newer side. With no floor, the floor is the last pushed commit of the folder's branch, and it moves after every push. With no ceiling, the newer side is the folder as it is now: committed, uncommitted and untracked files. With a ceiling, only committed work up to the ceiling counts. Pass neither to compare the last pushed commit with all work not pushed yet.",
+            "name": SET_COMPARISON,
+            "description": "Set which changes a watch counts, keeping its id.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {"type": "string", "description": "The id start_watching returned."},
-                    "floor": {"type": ["string", "null"], "description": "The older commit: a sha, branch or tag. Null for the last pushed commit."},
-                    "ceiling": {"type": ["string", "null"], "description": "The newer commit: a sha, branch or tag. Null for the folder as it is now."}
+                    "comparison": comparison_schema()
                 },
-                "required": ["id"]
+                "required": ["id", "comparison"]
             }
         },
         {

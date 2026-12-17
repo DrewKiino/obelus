@@ -1,8 +1,9 @@
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use diff::FileChange;
+use diff::review::FileDiff;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortError(pub String);
@@ -87,12 +88,12 @@ pub enum Liveness {
 
 pub trait Repo: Send + Sync {
     fn liveness(&self) -> Liveness;
-    fn floor(&self) -> Result<String, PortError>;
+    fn compared(&self) -> Result<String, PortError>;
     fn reading_folder(&self) -> Result<std::path::PathBuf, PortError>;
     fn changes(&self) -> Result<Vec<FileChange>, PortError>;
-    fn baseline_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
+    fn older_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
-    fn patch(&self, path: &str, context: u32) -> Result<String, PortError>;
+    fn file_diff(&self, path: &str, context: u32) -> Result<FileDiff, PortError>;
 }
 
 pub trait Highlighter: Send + Sync {
@@ -107,29 +108,101 @@ pub trait Changes: Send + Sync {
     ) -> Result<Box<dyn Send>, PortError>;
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Range {
-    pub floor: Option<String>,
-    pub ceiling: Option<String>,
+const HEAD: &str = "HEAD";
+const UPSTREAM: &str = "@{upstream}";
+const DEFAULT_BRANCH: &str = "origin/HEAD";
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CommitSeries {
+    pub base: String,
+    pub tip: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Series {
+    pub base: String,
+    #[serde(default)]
+    pub tip: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RangeDiff {
+    #[serde(default)]
+    pub old: Option<CommitSeries>,
+    pub new: Series,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum Comparison {
+    #[default]
+    OnlyUncommitted,
+    OnlyUnpushed,
+    AgainstRebase {
+        #[serde(default)]
+        onto: Option<String>,
+    },
+    RangeDiff(RangeDiff),
+}
+
+impl Comparison {
+    pub fn range_diff(&self) -> RangeDiff {
+        let working_tree_from = |base: &str| Series {
+            base: base.to_string(),
+            tip: None,
+        };
+        match self {
+            Comparison::OnlyUncommitted => RangeDiff {
+                old: None,
+                new: working_tree_from(HEAD),
+            },
+            Comparison::OnlyUnpushed => RangeDiff {
+                old: None,
+                new: working_tree_from(UPSTREAM),
+            },
+            Comparison::AgainstRebase { onto } => {
+                let onto = onto.as_deref().unwrap_or(DEFAULT_BRANCH);
+                RangeDiff {
+                    old: Some(CommitSeries {
+                        base: onto.to_string(),
+                        tip: UPSTREAM.to_string(),
+                    }),
+                    new: working_tree_from(onto),
+                }
+            }
+            Comparison::RangeDiff(range_diff) => range_diff.clone(),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Comparison::OnlyUncommitted => "only uncommitted".to_string(),
+            Comparison::OnlyUnpushed => "only unpushed".to_string(),
+            Comparison::AgainstRebase { onto } => format!(
+                "against rebase onto {}",
+                onto.as_deref().unwrap_or(DEFAULT_BRANCH)
+            ),
+            Comparison::RangeDiff(_) => "range diff".to_string(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WatchRecord {
     pub id: String,
     pub folder: String,
-    pub range: Range,
+    pub comparison: Comparison,
 }
 
 pub trait Store: Send + Sync {
     fn watches(&self) -> Result<Vec<WatchRecord>, PortError>;
-    fn add(&self, folder: &str, range: &Range) -> Result<WatchRecord, PortError>;
-    fn set_range(&self, id: &str, range: &Range) -> Result<(), PortError>;
+    fn add(&self, folder: &str, comparison: &Comparison) -> Result<WatchRecord, PortError>;
+    fn set_comparison(&self, id: &str, comparison: &Comparison) -> Result<(), PortError>;
     fn remove(&self, id: &str) -> Result<(), PortError>;
 }
 
 pub trait Repos: Send + Sync {
-    fn resolve(&self, folder: &std::path::Path, revision: &str) -> Result<String, PortError>;
-    fn open(&self, folder: &std::path::Path, range: &Range) -> Box<dyn Repo>;
+    fn open(&self, folder: &std::path::Path, range_diff: &RangeDiff) -> Box<dyn Repo>;
 }
 
 pub trait Languages: Send + Sync {

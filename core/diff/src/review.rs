@@ -29,6 +29,8 @@ pub type LineTokens = Vec<Vec<Token>>;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub kind: RowKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<RowKind>,
     pub old: Option<u32>,
     pub new: Option<u32>,
     pub text: String,
@@ -87,7 +89,7 @@ fn mark_pair(removed: &mut Row, added: &mut Row) {
     );
 }
 
-fn mark_replacements(rows: &mut [Row]) {
+pub(crate) fn mark_replacements(rows: &mut [Row]) {
     let mut index = 0;
     while index < rows.len() {
         let removed_start = index;
@@ -155,6 +157,7 @@ pub fn file_diff(patch: &str) -> FileDiff {
         }
         hunk.rows.push(Row {
             kind,
+            inner: None,
             old: row_old,
             new: row_new,
             text: text.to_string(),

@@ -129,7 +129,7 @@ body.show-graphs .minimap, body.is-empty .minimap { display: none; }
 .diff-row.removed > span { background: var(--removed-row); }
 .diff-row.note > span { color: var(--subtle); font-style: italic; }
 .diff-number { min-width: 32px; padding: 0 8px; text-align: right; color: var(--subtle); -webkit-user-select: none; user-select: none; }
-.diff-sign { width: 14px; padding-right: 4px; color: var(--subtle); -webkit-user-select: none; user-select: none; }
+.diff-sign { min-width: 14px; padding-right: 4px; color: var(--subtle); -webkit-user-select: none; user-select: none; }
 .diff-code { padding-right: 16px; }
 .token-keyword { color: var(--token-keyword); }
 .token-string { color: var(--token-string); }

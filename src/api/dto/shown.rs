@@ -1,4 +1,5 @@
 use serde::Serialize;
+use uml::Comparison;
 use uml::sequences::ChangedFile;
 
 use crate::domain::build::{DrawnFile, NotRead};
@@ -8,8 +9,8 @@ use crate::domain::build::{DrawnFile, NotRead};
 pub struct Started {
     pub id: String,
     pub folder: String,
-    pub floor: Option<String>,
-    pub ceiling: Option<String>,
+    pub comparison: Comparison,
+    pub compared: Option<String>,
     pub branch: String,
 }
 
