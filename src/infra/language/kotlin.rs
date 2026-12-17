@@ -6,6 +6,7 @@ use uml::{Call, Function, Halt, Language, Places, PortError};
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
 const EXTENSIONS: [&str; 2] = [".kt", ".kts"];
+const TEST_SOURCE_SETS: [&str; 2] = ["test", "androidTest"];
 
 pub struct Kotlin {
     folder: PathBuf,
@@ -56,6 +57,13 @@ impl Language for Kotlin {
 
     fn owns(&self, path: &str) -> bool {
         EXTENSIONS.iter().any(|extension| path.ends_with(extension))
+    }
+
+    fn is_test(&mut self, path: &str) -> bool {
+        let folders: Vec<&str> = path.split('/').collect();
+        folders
+            .windows(2)
+            .any(|pair| pair[0] == "src" && TEST_SOURCE_SETS.contains(&pair[1]))
     }
 
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {

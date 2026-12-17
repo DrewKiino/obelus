@@ -108,6 +108,10 @@ impl Language for Rust {
         path.ends_with(".rs")
     }
 
+    fn is_test(&mut self, path: &str) -> bool {
+        path.split('/').any(|folder| folder == "tests")
+    }
+
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {
         self.server_for(path)?.functions(path, &holder_name)
     }

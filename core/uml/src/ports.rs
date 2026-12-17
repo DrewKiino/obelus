@@ -76,6 +76,7 @@ pub struct Places {
 pub trait Language: Send {
     fn name(&self) -> &'static str;
     fn owns(&self, path: &str) -> bool;
+    fn is_test(&mut self, path: &str) -> bool;
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError>;
     fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError>;
     fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError>;

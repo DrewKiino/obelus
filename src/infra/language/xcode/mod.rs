@@ -315,6 +315,18 @@ impl Xcode {
         ))
     }
 
+    pub fn in_test_target(&mut self, holder: &Path, path: &str) -> bool {
+        let file = self.folder.join(path);
+        let Ok((project_path, target_name)) = self.project_holding(holder, &file) else {
+            return false;
+        };
+        self.projects[&project_path]
+            .project
+            .targets
+            .iter()
+            .any(|target| target.name == target_name && target.test)
+    }
+
     pub fn server_for(&mut self, holder: &Path, path: &str) -> Result<&mut LspServer, PortError> {
         let file = self.folder.join(path);
         if self.toolchain.is_none() {

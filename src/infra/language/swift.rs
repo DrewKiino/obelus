@@ -7,6 +7,7 @@ use super::lsp::{LspServer, Readiness, ServerSpec};
 use super::xcode::{Xcode, holds_xcode_project};
 
 const PACKAGE_MANIFEST: &str = "Package.swift";
+const PACKAGE_TESTS_FOLDER: &str = "Tests";
 const ACCESSOR_PREFIXES: [&str; 2] = ["getter:", "setter:"];
 
 pub struct Swift {
@@ -99,6 +100,14 @@ impl Language for Swift {
 
     fn owns(&self, path: &str) -> bool {
         path.ends_with(".swift")
+    }
+
+    fn is_test(&mut self, path: &str) -> bool {
+        match self.home_of(path) {
+            Ok(Home::Xcode(holder)) => self.xcode.in_test_target(&holder, path),
+            Ok(Home::Package) => path.split('/').any(|folder| folder == PACKAGE_TESTS_FOLDER),
+            Err(_) => false,
+        }
     }
 
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {

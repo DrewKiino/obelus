@@ -6,6 +6,7 @@ use uml::{Call, Function, Halt, Language, Places, PortError};
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
 const EXTENSIONS: [&str; 4] = [".ts", ".tsx", ".mts", ".cts"];
+const TEST_NAME_PARTS: [&str; 2] = [".test.", ".spec."];
 
 pub struct TypeScript {
     folder: PathBuf,
@@ -60,6 +61,12 @@ impl Language for TypeScript {
 
     fn owns(&self, path: &str) -> bool {
         EXTENSIONS.iter().any(|extension| path.ends_with(extension))
+    }
+
+    fn is_test(&mut self, path: &str) -> bool {
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        path.split('/').any(|folder| folder == "__tests__")
+            || TEST_NAME_PARTS.iter().any(|part| file_name.contains(part))
     }
 
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {

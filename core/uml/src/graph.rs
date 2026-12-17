@@ -172,7 +172,9 @@ impl Reading<'_> {
             if change.kind == FileKind::Deleted {
                 continue;
             }
-            if let Some(index) = language_of(self.languages, path) {
+            if let Some(index) = language_of(self.languages, path)
+                && !self.languages[index].is_test(path)
+            {
                 paths_of[index].push(path);
             }
         }

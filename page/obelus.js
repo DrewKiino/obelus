@@ -542,26 +542,26 @@ const fileSorts = {
   none: {
     label: "Name",
     title: "Sorted by name",
-    icon: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M20 8h-5"/><path d="M15 10V6.5a2.5 2.5 0 0 1 5 0V10"/><path d="M15 14h5l-5 6h5"/>',
+    symbol: '<path d="M20 8h-5"/><path d="M15 10V6.5a2.5 2.5 0 0 1 5 0V10"/><path d="M15 14h5l-5 6h5"/>',
     score: null,
   },
   net: {
     label: "Net change: added minus removed",
     title: "Sorted by most net change: added minus removed",
-    icon: '<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>',
+    symbol: '<path d="M17.5 4v7"/><path d="M14 7.5h7"/><path d="M14 17h7"/>',
     score: (tally) => tally.added - tally.removed,
   },
   total: {
     label: "Total change: added plus removed",
     title: "Sorted by most total change: added plus removed",
-    icon: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/>',
+    symbol: '<path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/>',
     score: (tally) => tally.added + tally.removed,
   },
 };
 const treeSortMenu = document.querySelector(".tree-sort-menu");
 
 function sortIcon(sort) {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${sort.icon}</svg>`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/>${sort.symbol}</svg>`;
 }
 
 for (const [key, sort] of Object.entries(fileSorts)) {
@@ -597,6 +597,7 @@ function renderSort() {
   const sort = fileSorts[shown.sort];
   treeSort.title = sort.title;
   treeSort.setAttribute("aria-label", sort.title);
+  treeSort.querySelector(".tree-sort-icon").innerHTML = sortIcon(sort);
   for (const item of treeSortMenu.children) item.setAttribute("aria-checked", String(item.dataset.sort === shown.sort));
 }
 

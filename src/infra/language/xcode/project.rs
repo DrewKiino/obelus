@@ -9,6 +9,10 @@ const PROJECT_FILE: &str = "project.pbxproj";
 const INHERITED: &str = "$(inherited)";
 const DEBUG_CONFIGURATION: &str = "Debug";
 const APPLICATION_TYPE: &str = "com.apple.product-type.application";
+const TEST_TYPES: [&str; 2] = [
+    "com.apple.product-type.bundle.unit-test",
+    "com.apple.product-type.bundle.ui-testing",
+];
 const SWIFT_EXTENSION: &str = "swift";
 const ASSET_CATALOG_EXTENSION: &str = "xcassets";
 const XCFRAMEWORK_EXTENSION: &str = "xcframework";
@@ -82,6 +86,7 @@ pub struct Target {
     pub framework_paths: Vec<PathBuf>,
     pub linked_flags: Vec<String>,
     application: bool,
+    pub test: bool,
 }
 
 pub struct XcodeProject {
@@ -489,6 +494,7 @@ fn read_target(
             .unwrap_or_else(|| "5".to_string()),
         conditions: settings.words("SWIFT_ACTIVE_COMPILATION_CONDITIONS"),
         application: text(target, "productType") == Some(APPLICATION_TYPE),
+        test: text(target, "productType").is_some_and(|kind| TEST_TYPES.contains(&kind)),
         name,
         sources: sources.into_iter().collect(),
         asset_catalogs: asset_catalogs.into_iter().collect(),
