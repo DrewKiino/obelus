@@ -43,6 +43,10 @@ impl Paths {
         self.folder.join("serve.log")
     }
 
+    pub fn swift_cache(&self) -> PathBuf {
+        self.folder.join("cache").join("swift")
+    }
+
     pub fn start_lock(&self) -> PathBuf {
         self.folder.join("serve.lock")
     }

@@ -1,0 +1,207 @@
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use diff_core::PortError;
+use indexmap::IndexMap;
+use serde_json::Value;
+
+use super::project::{Target, XcodeProject};
+use super::{Toolchain, fingerprint, shell_words, written};
+
+const STAND_IN_PACKAGE: &str = "ObelusPackages";
+const STAND_IN_TARGET: &str = "Packages";
+const FLAGS_FILE: &str = "flags.json";
+const KEPT_WITH_VALUE: [&str; 9] = [
+    "-I",
+    "-F",
+    "-Xcc",
+    "-module-cache-path",
+    "-Fsystem",
+    "-Isystem",
+    "-plugin-path",
+    "-external-plugin-path",
+    "-load-plugin-executable",
+];
+const KEPT_JOINED: [&str; 2] = ["-I/", "-F/"];
+
+fn normalized(url: &str) -> String {
+    url.trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_ascii_lowercase()
+}
+
+fn identity(url: &str) -> String {
+    url.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(url)
+        .trim_end_matches(".git")
+        .to_string()
+}
+
+fn pins(resolved: &str) -> IndexMap<String, String> {
+    let document: Value = serde_json::from_str(resolved).unwrap_or_default();
+    let pins = document["pins"]
+        .as_array()
+        .or_else(|| document["object"]["pins"].as_array());
+    pins.into_iter()
+        .flatten()
+        .filter_map(|pin| {
+            let location = pin["location"]
+                .as_str()
+                .or_else(|| pin["repositoryURL"].as_str())?;
+            let revision = pin["state"]["revision"].as_str()?;
+            Some((normalized(location), revision.to_string()))
+        })
+        .collect()
+}
+
+fn manifest(target: &Target, pins: &IndexMap<String, String>) -> Result<String, PortError> {
+    let mut packages: IndexMap<String, String> = IndexMap::new();
+    for product in &target.products {
+        let revision = pins.get(&normalized(&product.url)).ok_or_else(|| {
+            PortError(format!(
+                "{} has no pinned version in Package.resolved; open the project in Xcode once so it resolves its packages",
+                product.url
+            ))
+        })?;
+        packages.insert(product.url.clone(), revision.clone());
+    }
+    let dependencies: Vec<String> = packages
+        .iter()
+        .map(|(url, revision)| format!("        .package(url: {url:?}, revision: {revision:?}),"))
+        .collect();
+    let products: Vec<String> = target
+        .products
+        .iter()
+        .map(|product| {
+            format!(
+                "            .product(name: {:?}, package: {:?}),",
+                product.name,
+                identity(&product.url)
+            )
+        })
+        .collect();
+    Ok(format!(
+        "// swift-tools-version:6.0\nimport PackageDescription\n\nlet package = Package(\n    name: {STAND_IN_PACKAGE:?},\n    platforms: [{}],\n    dependencies: [\n{}\n    ],\n    targets: [\n        .target(name: {STAND_IN_TARGET:?}, dependencies: [\n{}\n        ]),\n    ]\n)\n",
+        target.platform.package_platform(&target.deployment),
+        dependencies.join("\n"),
+        products.join("\n"),
+    ))
+}
+
+fn search_flags(command: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut index = 0;
+    while index < command.len() {
+        let word = &command[index];
+        if KEPT_WITH_VALUE.contains(&word.as_str()) && index + 1 < command.len() {
+            kept.push(word.clone());
+            kept.push(command[index + 1].clone());
+            index += 2;
+            continue;
+        }
+        if KEPT_JOINED.iter().any(|prefix| word.starts_with(prefix)) {
+            kept.push(word.clone());
+        }
+        index += 1;
+    }
+    kept
+}
+
+fn last_error(output: &str) -> String {
+    output
+        .lines()
+        .rev()
+        .find(|line| line.contains("error:"))
+        .or_else(|| output.lines().rev().find(|line| !line.trim().is_empty()))
+        .unwrap_or("no output")
+        .trim()
+        .to_string()
+}
+
+fn build(folder: &Path, target: &Target, toolchain: &Toolchain) -> Result<Vec<String>, PortError> {
+    let output = Command::new("swift")
+        .args(["build", "-v", "-c", "debug", "--triple"])
+        .arg(target.platform.triple(&target.deployment))
+        .arg("--sdk")
+        .arg(toolchain.sdk(target.platform)?)
+        .current_dir(folder)
+        .output()
+        .map_err(|error| PortError(format!("swift build could not start: {error}")))?;
+    let printed = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if !output.status.success() {
+        return Err(PortError(format!(
+            "the project's packages did not build: {}",
+            last_error(&printed)
+        )));
+    }
+    let module_argument = format!("-module-name {STAND_IN_TARGET} ");
+    let command = printed
+        .lines()
+        .find(|line| line.contains(&module_argument))
+        .ok_or_else(|| {
+            PortError("swift build did not print how it compiles the packages".into())
+        })?;
+    Ok(search_flags(&shell_words(command)))
+}
+
+pub fn search_paths(
+    cache: &Path,
+    project: &XcodeProject,
+    target: &Target,
+    toolchain: &Toolchain,
+) -> Result<Vec<String>, PortError> {
+    if target.products.is_empty() {
+        return Ok(Vec::new());
+    }
+    let resolved_path = project.resolved.as_ref().ok_or_else(|| {
+        PortError(format!(
+            "{} has no Package.resolved; open the project in Xcode once so it resolves its packages",
+            project.path.display()
+        ))
+    })?;
+    let resolved = std::fs::read_to_string(resolved_path)
+        .map_err(|error| PortError(format!("{}: {error}", resolved_path.display())))?;
+    let manifest = manifest(target, &pins(&resolved))?;
+    let key = fingerprint(&[
+        &manifest,
+        &resolved,
+        &toolchain.compiler,
+        &toolchain.sdk(target.platform)?,
+    ]);
+    let folder: PathBuf = cache.join("packages").join(&key);
+    std::fs::create_dir_all(&folder)
+        .map_err(|error| PortError(format!("{}: {error}", folder.display())))?;
+    let lock = File::create(folder.with_extension("lock"))
+        .map_err(|error| PortError(format!("{}: {error}", folder.display())))?;
+    lock.lock()
+        .map_err(|error| PortError(format!("{}: {error}", folder.display())))?;
+    let flags_file = folder.join(FLAGS_FILE);
+    if let Some(flags) = std::fs::read_to_string(&flags_file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+    {
+        return Ok(flags);
+    }
+    written(&folder.join("Package.swift"), &manifest)?;
+    written(&folder.join("Package.resolved"), &resolved)?;
+    written(
+        &folder
+            .join("Sources")
+            .join(STAND_IN_TARGET)
+            .join(format!("{STAND_IN_TARGET}.swift")),
+        "",
+    )?;
+    let flags = build(&folder, target, toolchain)?;
+    written(
+        &flags_file,
+        &serde_json::to_string(&flags).map_err(|error| PortError(error.to_string()))?,
+    )?;
+    Ok(flags)
+}

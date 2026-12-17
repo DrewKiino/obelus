@@ -4,50 +4,48 @@ use diff_core::{Call, Function, Language, PortError};
 use serde_json::json;
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
+use super::xcode::{Xcode, holds_xcode_project};
 
 const PACKAGE_MANIFEST: &str = "Package.swift";
-const XCODE_SUFFIXES: [&str; 2] = [".xcodeproj", ".xcworkspace"];
 const ACCESSOR_PREFIXES: [&str; 2] = ["getter:", "setter:"];
 
 pub struct Swift {
     folder: PathBuf,
     server: Option<LspServer>,
+    xcode: Xcode,
+}
+
+enum Home {
+    Package,
+    Xcode(PathBuf),
 }
 
 fn holder_name(symbol: &str) -> String {
     symbol.to_string()
 }
 
-fn holds_xcode_project(folder: &Path) -> bool {
-    std::fs::read_dir(folder).is_ok_and(|entries| {
-        entries.flatten().any(|entry| {
-            let name = entry.file_name().to_string_lossy().to_string();
-            XCODE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
-        })
-    })
-}
-
 impl Swift {
-    pub fn new(folder: &Path) -> Swift {
+    pub fn new(folder: &Path, cache: &Path) -> Swift {
         Swift {
             folder: folder.to_path_buf(),
             server: None,
+            xcode: Xcode::new(folder, cache),
         }
     }
 
-    fn check_project(&self, path: &str) -> Result<(), PortError> {
+    fn home_of(&self, path: &str) -> Result<Home, PortError> {
         let mut at = self.folder.join(path);
         while at.pop() && at.starts_with(&self.folder) {
             if at.join(PACKAGE_MANIFEST).is_file() {
-                return Ok(());
+                return Ok(Home::Package);
             }
             if holds_xcode_project(&at) {
-                return Err(PortError(
-                    "the file is in an Xcode project, and obelus reads Swift calls only in a Swift package for now".into(),
-                ));
+                return Ok(Home::Xcode(at));
             }
         }
-        Err(PortError("the file is in no Swift package".into()))
+        Err(PortError(
+            "the file is in no Swift package and no Xcode project".into(),
+        ))
     }
 
     fn reads_stored_property(&self, target: &Function) -> bool {
@@ -68,7 +66,9 @@ impl Swift {
     }
 
     fn server_for(&mut self, path: &str) -> Result<&mut LspServer, PortError> {
-        self.check_project(path)?;
+        if let Home::Xcode(holder) = self.home_of(path)? {
+            return self.xcode.server_for(&holder, path);
+        }
         if self.server.is_none() {
             self.server = Some(LspServer::start(
                 &self.folder,

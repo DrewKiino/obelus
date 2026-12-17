@@ -67,7 +67,9 @@ pub fn run(port: u16) -> Result<(), String> {
         Ports {
             store: Box::new(store),
             repos: Box::new(GitRepos),
-            languages: Box::new(LanguageServers),
+            languages: Box::new(LanguageServers {
+                swift_cache: paths.swift_cache(),
+            }),
             changes: Box::new(FileChanges),
         },
         {

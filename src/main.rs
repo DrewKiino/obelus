@@ -35,7 +35,10 @@ fn graph(folder: &str, baseline: &str, out: &str) -> Result<(), String> {
         .map_err(|error| format!("{folder}: {error}"))?;
     let baseline = GitRepo::resolve_commit(&folder, baseline).map_err(|error| error.0)?;
     let repo = GitRepo::new(&folder, &baseline);
-    let mut languages = LanguageServers.for_folder(&folder);
+    let mut languages = LanguageServers {
+        swift_cache: Paths::from_home()?.swift_cache(),
+    }
+    .for_folder(&folder);
     let sequences = diff_core::build(&repo, &baseline, &mut languages).map_err(|error| error.0)?;
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
