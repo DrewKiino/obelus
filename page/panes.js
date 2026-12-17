@@ -1,6 +1,7 @@
-const defaultLayout = "branches|history|files|diffs|map";
-const panelGrowth = { diffs: 2, map: 1 };
-const panelWidths = { branches: "15%", history: "15%", files: "20%" };
+const defaultLayout = "branches|history|files|*diffs,map";
+const mostPanes = 4;
+const groupedShare = 50;
+const singleShare = 15;
 const edgeShare = 0.3;
 const keptScrolls = [".branch-list", ".history-list", ".change-tree", ".files"];
 
@@ -9,6 +10,8 @@ const panels = new Map([...holder.querySelectorAll(".panel")].map((panel) => [pa
 const hint = document.createElement("div");
 hint.className = "drop-hint";
 hint.hidden = true;
+const rail = document.createElement("aside");
+rail.className = "rail";
 
 let layout = [];
 let dragged = null;
@@ -25,7 +28,7 @@ function parsed(text) {
   });
   const named = groups.flatMap((group) => group.tabs);
   const complete = named.length === panels.size && named.every((name) => panels.has(name)) && new Set(named).size === named.length;
-  return complete ? groups : null;
+  return complete && groups.length <= mostPanes ? groups : null;
 }
 
 function written(groups) {
@@ -39,10 +42,7 @@ function scrollsOf() {
 }
 
 function paneWidth(group) {
-  const growth = Math.max(0, ...group.tabs.map((tab) => panelGrowth[tab] || 0));
-  if (growth > 0) return `${growth} 1 0`;
-  const widest = group.tabs.map((tab) => panelWidths[tab]).find(Boolean) || "20%";
-  return `0 0 ${widest}`;
+  return `${group.tabs.length > 1 ? groupedShare : singleShare} 1 0`;
 }
 
 function tabOf(group, tab) {
@@ -75,7 +75,7 @@ function render() {
     pane.append(strip, body);
     return pane;
   });
-  holder.replaceChildren(hint, ...panes);
+  holder.replaceChildren(hint, rail, ...panes);
   for (const [element, top] of scrolls) element.scrollTop = top;
   for (const group of layout) panelShown(group.active);
 }
@@ -124,6 +124,11 @@ function targetAt(event) {
   return { pane, index, where: "into" };
 }
 
+function allowedTargetAt(event) {
+  const target = targetAt(event);
+  return target && moved(dragged, target).length <= mostPanes ? target : null;
+}
+
 function showHint(target) {
   if (!target) {
     hint.hidden = true;
@@ -157,11 +162,11 @@ holder.addEventListener("dragstart", (event) => {
 
 holder.addEventListener("dragover", (event) => {
   if (!dragged) return;
-  const target = targetAt(event);
+  const target = allowedTargetAt(event);
+  showHint(target);
   if (!target) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "move";
-  showHint(target);
 });
 
 holder.addEventListener("dragleave", (event) => {
@@ -171,7 +176,7 @@ holder.addEventListener("dragleave", (event) => {
 holder.addEventListener("drop", (event) => {
   if (!dragged) return;
   event.preventDefault();
-  const target = targetAt(event);
+  const target = allowedTargetAt(event);
   const panel = dragged;
   showHint(null);
   if (target) changed(moved(panel, target));

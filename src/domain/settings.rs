@@ -5,6 +5,7 @@ const FILE_SORTS: [&str; 3] = ["none", "net", "total"];
 
 pub const PANE_LAYOUT: &str = "pane_layout";
 const PANES: [&str; 5] = ["branches", "history", "files", "diffs", "map"];
+const MOST_PANES: usize = 4;
 const PANE_SEPARATOR: char = '|';
 const TAB_SEPARATOR: char = ',';
 const ACTIVE_MARK: char = '*';
@@ -18,6 +19,9 @@ pub fn accepts(key: &str, value: &str) -> bool {
 }
 
 fn is_pane_layout(value: &str) -> bool {
+    if value.split(PANE_SEPARATOR).count() > MOST_PANES {
+        return false;
+    }
     let mut seen = HashSet::new();
     for pane in value.split(PANE_SEPARATOR) {
         let tabs: Vec<&str> = pane.split(TAB_SEPARATOR).collect();

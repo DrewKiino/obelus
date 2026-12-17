@@ -49,7 +49,7 @@ Watch a checkout:
 obelus watch ~/code/my-app
 ```
 
-Open the page to see the watch. The page has five panes, from left to right:
+Open the page to see the watch. The page has five views, from left to right:
 
 - **Branches**: every watch. Click one to show it.
 - **History**: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
@@ -57,7 +57,7 @@ Open the page to see the watch. The page has five panes, from left to right:
 - **Diffs**: each changed file with its diff, or its sequence diagrams. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
 - **Change map**: the component diagram. Each folder is a frame inside its parent folder's frame.
 
-Each pane has a tab above it. Drag a tab to the left or right edge of a pane to put it beside that pane. Drag a tab onto another pane's tabs, or onto the middle of that pane, to group the two in one pane, then click a tab to choose which one shows. Obelus keeps the layout in its settings.
+The views sit in at most four panes, so at least two views share a pane. Diffs and Change map share one at the start. Each view has a tab at the top of its pane. Click a tab to choose which view a shared pane shows. Drag a tab onto another pane's tabs, or onto the middle of that pane, to move the view into that pane. Drag a tab to the left or right edge of a pane to give the view its own pane beside it, when there are fewer than four. A pane with two or more views is 50% of the page, a pane with one view is 15%, and an empty 5% column sits on the left. Obelus keeps the layout in its settings.
 
 The page updates by itself when you edit, commit or push.
 
