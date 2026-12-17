@@ -9,30 +9,45 @@ use uml::{Changes, PortError};
 
 use super::git::run;
 
-const GIT_ENTRIES_THAT_COUNT: [&str; 3] = ["HEAD", "refs", "packed-refs"];
+const OWN_GIT_ENTRIES_THAT_COUNT: [&str; 3] = ["HEAD", "refs", "packed-refs"];
+const SHARED_GIT_ENTRIES_THAT_COUNT: [&str; 2] = ["refs", "packed-refs"];
 const LOCK_SUFFIX: &str = ".lock";
 
 pub struct FileChanges;
+
+struct GitDirs {
+    own: PathBuf,
+    shared: PathBuf,
+}
 
 fn canonical(path: &Path) -> Result<PathBuf, PortError> {
     path.canonicalize()
         .map_err(|error| PortError(format!("watching {}: {error}", path.display())))
 }
 
-fn git_dir(folder: &Path) -> Result<PathBuf, PortError> {
-    let found = run(folder, &["rev-parse", "--absolute-git-dir"])?
+fn git_path(folder: &Path, asked: &[&str]) -> Result<PathBuf, PortError> {
+    let found = run(folder, asked)?
         .ok_or_else(|| PortError(format!("{} is not a git checkout", folder.display())))?;
     canonical(Path::new(String::from_utf8_lossy(&found).trim()))
 }
 
-fn counts_in_git_dir(inside: &Path) -> bool {
+fn git_dirs(folder: &Path) -> Result<GitDirs, PortError> {
+    Ok(GitDirs {
+        own: git_path(folder, &["rev-parse", "--absolute-git-dir"])?,
+        shared: git_path(
+            folder,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?,
+    })
+}
+
+fn counts_in_git_dir(inside: &Path, entries_that_count: &[&str]) -> bool {
     let first = inside
         .components()
         .next()
         .map(|part| part.as_os_str().to_string_lossy().to_string())
         .unwrap_or_default();
-    GIT_ENTRIES_THAT_COUNT.contains(&first.as_str())
-        && !inside.to_string_lossy().ends_with(LOCK_SUFFIX)
+    entries_that_count.contains(&first.as_str()) && !inside.to_string_lossy().ends_with(LOCK_SUFFIX)
 }
 
 fn any_not_ignored(folder: &Path, paths: &IndexSet<PathBuf>) -> bool {
@@ -67,11 +82,15 @@ fn ignored_count(folder: &Path, listed: &[u8]) -> std::io::Result<usize> {
         .count())
 }
 
-fn matters(folder: &Path, git_dir: &Path, events: &[Event]) -> bool {
+fn matters(folder: &Path, git_dirs: &GitDirs, events: &[Event]) -> bool {
     let mut working_tree = IndexSet::new();
     for path in events.iter().flat_map(|event| event.paths.iter()) {
-        if let Ok(inside) = path.strip_prefix(git_dir) {
-            if counts_in_git_dir(inside) {
+        if let Ok(inside) = path.strip_prefix(&git_dirs.own) {
+            if counts_in_git_dir(inside, &OWN_GIT_ENTRIES_THAT_COUNT) {
+                return true;
+            }
+        } else if let Ok(inside) = path.strip_prefix(&git_dirs.shared) {
+            if counts_in_git_dir(inside, &SHARED_GIT_ENTRIES_THAT_COUNT) {
                 return true;
             }
         } else if let Ok(relative) = path.strip_prefix(folder) {
@@ -86,7 +105,7 @@ fn matters(folder: &Path, git_dir: &Path, events: &[Event]) -> bool {
 
 fn report(
     folder: PathBuf,
-    git_dir: PathBuf,
+    git_dirs: GitDirs,
     received: Receiver<notify::Result<Event>>,
     changed: Box<dyn Fn() + Send + 'static>,
 ) {
@@ -94,7 +113,7 @@ fn report(
         while let Ok(first) = received.recv() {
             let mut batch: Vec<Event> = first.into_iter().collect();
             batch.extend(received.try_iter().flatten());
-            if matters(&folder, &git_dir, &batch) {
+            if matters(&folder, &git_dirs, &batch) {
                 changed();
             }
         }
@@ -108,20 +127,21 @@ impl Changes for FileChanges {
         changed: Box<dyn Fn() + Send + 'static>,
     ) -> Result<Box<dyn Send>, PortError> {
         let folder = canonical(folder)?;
-        let git_dir = git_dir(&folder)?;
+        let git_dirs = git_dirs(&folder)?;
         let (sender, received) = channel();
         let mut watcher = notify::recommended_watcher(sender)
             .map_err(|error| PortError(format!("the file watcher could not start: {error}")))?;
-        for watched in [&folder, &git_dir] {
-            if watched == &folder || !git_dir.starts_with(&folder) {
-                watcher
-                    .watch(watched, RecursiveMode::Recursive)
-                    .map_err(|error| {
-                        PortError(format!("watching {}: {error}", watched.display()))
-                    })?;
+        let mut watched: Vec<&Path> = Vec::new();
+        for candidate in [folder.as_path(), &git_dirs.shared, &git_dirs.own] {
+            if watched.iter().any(|covered| candidate.starts_with(covered)) {
+                continue;
             }
+            watcher
+                .watch(candidate, RecursiveMode::Recursive)
+                .map_err(|error| PortError(format!("watching {}: {error}", candidate.display())))?;
+            watched.push(candidate);
         }
-        report(folder, git_dir, received, changed);
+        report(folder, git_dirs, received, changed);
         Ok(Box::new(watcher))
     }
 }
