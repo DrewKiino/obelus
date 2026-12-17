@@ -500,7 +500,12 @@ function renderDiff(section) {
     const header = document.createElement("div");
     header.className = "diff-hunk";
     const rows = hunk.rows.map(diffRow);
-    for (const row of rows) section.codeCells.push(row.lastElementChild);
+    rows.forEach((element, index) => {
+      const row = hunk.rows[index];
+      const cell = element.lastElementChild;
+      section.codeCells.push(cell);
+      if (row.kind !== "removed" && row.kind !== "note" && row.new) codeLines.set(cell, { path: section.file, line: row.new, row: element });
+    });
     header.textContent = hunk.header;
     table.append(header, ...rows);
   }
@@ -643,7 +648,9 @@ reviewBar.addEventListener("click", (event) => {
   const target = Number(step.dataset.step) > 0
     ? sections[index + 1]
     : list.scrollTop > sections[index].offsetTop + 1 ? sections[index] : sections[index - 1];
-  if (target) list.scrollTop = target.offsetTop;
+  if (!target) return;
+  remember();
+  list.scrollTop = target.offsetTop;
 });
 
 list.addEventListener("scroll", () => {
@@ -803,6 +810,7 @@ minimap.addEventListener("mousedown", (event) => {
   const y = minimapY(event);
   const sliderTop = minimapView.offsetTop;
   if (y < sliderTop || y > sliderTop + minimapView.offsetHeight) {
+    remember();
     list.scrollTop = (y + minimapOffset) / minimapScale - list.clientHeight / 2;
   }
   minimapDrag = { fromY: y, fromScroll: list.scrollTop, rate: minimapDragRate(minimapGeometry()) };
@@ -930,6 +938,7 @@ function showFound(step) {
   const match = find.matches[find.current];
   const section = shown.sections.get(match.path);
   if (!section) return;
+  closeFileView();
   if (!diffHasTable(section)) section.largeShown = true;
   if (section.renderedDiff !== section.diff) renderDiff(section);
   const cell = section.codeCells?.[match.line];
@@ -1270,7 +1279,349 @@ changeTree.addEventListener("click", (event) => {
   const file = event.target.closest(".tree-row.is-file:not(.is-quiet)");
   if (!file) return;
   const section = sectionShowing(file.dataset.path);
-  if (section) list.scrollTop = section.offsetTop;
+  if (!section) return;
+  remember();
+  closeFileView();
+  list.scrollTop = section.offsetTop;
+});
+
+const codeLines = new WeakMap();
+const placesAsked = new Map();
+const placeSearchDelay = 60;
+const landedFor = 1200;
+const pointing = { cell: null, start: -1, end: -1, timer: 0, places: null };
+const travel = { back: [], forward: [] };
+const historyButtons = { back: reviewBar.querySelector('[data-history="back"]'), forward: reviewBar.querySelector('[data-history="forward"]') };
+const fileView = { open: false, path: "", element: null, body: null, names: null };
+
+function wordCharacter(character) {
+  return /[\p{L}\p{N}_$]/u.test(character);
+}
+
+function offsetInCell(cell, node, offset) {
+  const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+  let passed = 0;
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (text === node) return passed + offset;
+    passed += text.data.length;
+  }
+  return -1;
+}
+
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) {
+    const position = document.caretPositionFromPoint(x, y);
+    return position ? { node: position.offsetNode, offset: position.offset } : null;
+  }
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+function wordAt(cell, event) {
+  const caret = caretAt(event.clientX, event.clientY);
+  if (!caret || !cell.contains(caret.node)) return null;
+  const at = offsetInCell(cell, caret.node, caret.offset);
+  const text = cell.textContent;
+  if (at < 0) return null;
+  let start = at;
+  let end = at;
+  while (start > 0 && wordCharacter(text[start - 1])) start -= 1;
+  while (end < text.length && wordCharacter(text[end])) end += 1;
+  if (start === end || /^\p{N}/u.test(text.slice(start, end))) return null;
+  return { start, end };
+}
+
+function placesOf(path, line, column) {
+  const watch = activeWatch();
+  if (!watch) return Promise.resolve(null);
+  const key = `${watch.id}\n${watch.version}\n${path}\n${line}\n${column}`;
+  if (!placesAsked.has(key)) {
+    placesAsked.set(key, api(`api/places?${query({ id: watch.id, file: path, line, column })}`)
+      .then((response) => response.json())
+      .catch(() => null));
+  }
+  return placesAsked.get(key);
+}
+
+function clearPointing() {
+  clearTimeout(pointing.timer);
+  pointing.cell = null;
+  pointing.places = null;
+  document.body.classList.remove("is-pointing");
+  window.CSS?.highlights?.delete("goto");
+}
+
+function pointAt(cell, word) {
+  if (pointing.cell === cell && pointing.start === word.start) return;
+  clearPointing();
+  Object.assign(pointing, { cell, start: word.start, end: word.end });
+  const target = codeLines.get(cell);
+  pointing.timer = setTimeout(async () => {
+    const places = await placesOf(target.path, target.line, word.start);
+    if (pointing.cell !== cell || pointing.start !== word.start || !places?.places.length) return;
+    pointing.places = places;
+    document.body.classList.add("is-pointing");
+    const range = rangeIn(cell, word.start, word.end);
+    if (range && window.CSS?.highlights) CSS.highlights.set("goto", new Highlight(range));
+  }, placeSearchDelay);
+}
+
+document.addEventListener("mousemove", (event) => {
+  if (!event.metaKey) {
+    if (pointing.cell) clearPointing();
+    return;
+  }
+  const cell = event.target.closest?.(".diff-code, .file-code");
+  const word = cell && codeLines.has(cell) ? wordAt(cell, event) : null;
+  if (!word) {
+    if (pointing.cell) clearPointing();
+    return;
+  }
+  pointAt(cell, word);
+});
+
+document.addEventListener("keyup", (event) => {
+  if (event.key === "Meta") clearPointing();
+});
+
+window.addEventListener("blur", clearPointing);
+
+document.addEventListener("click", async (event) => {
+  if (!event.metaKey) return;
+  const cell = event.target.closest?.(".diff-code, .file-code");
+  if (!cell || !codeLines.has(cell)) return;
+  const word = wordAt(cell, event);
+  if (!word) return;
+  event.preventDefault();
+  const target = codeLines.get(cell);
+  const places = await placesOf(target.path, target.line, word.start);
+  if (!places?.places.length) return;
+  const range = rangeIn(cell, word.start, word.end);
+  const anchor = range ? range.getBoundingClientRect() : cell.getBoundingClientRect();
+  if (places.places.length === 1 && places.places[0].inside) {
+    goTo(places.places[0]);
+    return;
+  }
+  openPicker(places, anchor);
+});
+
+const picker = document.createElement("div");
+picker.className = "place-picker";
+picker.hidden = true;
+picker.setAttribute("role", "listbox");
+document.body.append(picker);
+
+function baseName(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+function openPicker(places, anchor) {
+  const title = document.createElement("div");
+  title.className = "picker-title";
+  title.textContent = places.kind === "callers" ? `Callers (${places.places.length})` : places.places.length > 1 ? `Definitions (${places.places.length})` : "Definition";
+  const rows = places.places.map((place, index) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "picker-row";
+    row.dataset.index = String(index);
+    row.disabled = !place.inside;
+    row.title = `${place.path}:${place.line}`;
+    const where = document.createElement("span");
+    where.className = "picker-where";
+    where.textContent = place.inside ? `${baseName(place.path)}:${place.line}` : `Outside the repo · ${baseName(place.path)}:${place.line}`;
+    const code = document.createElement("span");
+    code.className = "picker-code";
+    code.textContent = place.text;
+    row.append(where, code);
+    row.addEventListener("click", () => {
+      closePicker();
+      goTo(place);
+    });
+    return row;
+  });
+  picker.replaceChildren(title, ...rows);
+  picker.hidden = false;
+  const width = picker.offsetWidth;
+  const height = picker.offsetHeight;
+  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
+  const below = anchor.bottom + 4;
+  picker.style.left = `${left}px`;
+  picker.style.top = `${below + height > window.innerHeight - 8 ? Math.max(8, anchor.top - height - 4) : below}px`;
+  picker.querySelector(".picker-row:not(:disabled)")?.focus();
+}
+
+function closePicker() {
+  picker.hidden = true;
+  picker.replaceChildren();
+}
+
+picker.addEventListener("keydown", (event) => {
+  const rows = [...picker.querySelectorAll(".picker-row:not(:disabled)")];
+  const at = rows.indexOf(document.activeElement);
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    rows[(at + step + rows.length) % rows.length]?.focus();
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closePicker();
+  }
+});
+
+document.addEventListener("mousedown", (event) => {
+  if (!picker.hidden && !picker.contains(event.target)) closePicker();
+});
+
+function whereNow() {
+  return fileView.open ? { file: fileView.path, scroll: fileView.body.scrollTop } : { list: list.scrollTop };
+}
+
+function renderHistory() {
+  historyButtons.back.disabled = travel.back.length === 0;
+  historyButtons.forward.disabled = travel.forward.length === 0;
+}
+
+function remember() {
+  travel.back.push(whereNow());
+  travel.forward = [];
+  renderHistory();
+}
+
+async function restore(place) {
+  if (place.file) {
+    await openFileView(place.file);
+    fileView.body.scrollTop = place.scroll;
+    return;
+  }
+  closeFileView();
+  list.scrollTop = place.list;
+}
+
+function travelThrough(from, to) {
+  const place = from.pop();
+  if (!place) return;
+  to.push(whereNow());
+  renderHistory();
+  restore(place);
+}
+
+reviewBar.addEventListener("click", (event) => {
+  const step = event.target.closest(".review-history-step");
+  if (!step) return;
+  if (step.dataset.history === "back") travelThrough(travel.back, travel.forward);
+  else travelThrough(travel.forward, travel.back);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!event.metaKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+  if (event.target.closest?.("input, textarea")) return;
+  event.preventDefault();
+  if (event.key === "ArrowLeft") travelThrough(travel.back, travel.forward);
+  else travelThrough(travel.forward, travel.back);
+});
+
+function land(row) {
+  row.classList.add("is-landed");
+  setTimeout(() => row.classList.remove("is-landed"), landedFor);
+}
+
+function lineInList(place) {
+  const section = shown.sections.get(place.path);
+  if (!section?.diff || section.element.offsetParent === null) return null;
+  const rows = section.diff.hunks.flatMap((hunk) => hunk.rows);
+  const index = rows.findIndex((row) => row.kind !== "removed" && row.new === place.line);
+  return index < 0 ? null : { section, index };
+}
+
+async function goTo(place) {
+  if (!place.inside) return;
+  remember();
+  const found = lineInList(place);
+  if (found) {
+    closeFileView();
+    if (!diffHasTable(found.section)) found.section.largeShown = true;
+    if (found.section.renderedDiff !== found.section.diff) renderDiff(found.section);
+    const cell = found.section.codeCells?.[found.index];
+    if (!cell) return;
+    list.scrollTop = cell.offsetTop - list.clientHeight * findScrollFraction;
+    land(cell.parentElement);
+    return;
+  }
+  await openFileView(place.path);
+  const row = fileView.body.children[place.line - 1];
+  if (!row) return;
+  fileView.body.scrollTop = row.offsetTop - fileView.body.clientHeight * findScrollFraction;
+  land(row);
+}
+
+function buildFileView() {
+  const element = document.createElement("div");
+  element.className = "file-view";
+  element.hidden = true;
+  const bar = document.createElement("header");
+  bar.className = "full-bar";
+  const names = document.createElement("div");
+  names.className = "full-names";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "full-close";
+  close.setAttribute("aria-label", "Close the file");
+  close.title = "Close the file";
+  close.innerHTML = icons.minimize;
+  close.addEventListener("click", () => {
+    remember();
+    closeFileView();
+  });
+  bar.append(names, close);
+  const body = document.createElement("div");
+  body.className = "file-lines";
+  element.append(bar, body);
+  review.append(element);
+  Object.assign(fileView, { element, body, names });
+}
+
+async function openFileView(path) {
+  const watch = activeWatch();
+  if (!watch) return;
+  if (!fileView.element) buildFileView();
+  if (!(fileView.open && fileView.path === path)) {
+    const { lines } = await (await api(`api/file?${query({ id: watch.id, file: path })}`)).json();
+    fileView.names.replaceChildren(...fileNames(path));
+    fileView.body.replaceChildren(...lines.map((text, index) => {
+      const row = document.createElement("div");
+      row.className = "file-line";
+      const number = document.createElement("span");
+      number.className = "diff-number";
+      number.textContent = String(index + 1);
+      const code = document.createElement("span");
+      code.className = "file-code";
+      code.textContent = text;
+      codeLines.set(code, { path, line: index + 1, row });
+      row.append(number, code);
+      return row;
+    }));
+  }
+  fileView.path = path;
+  fileView.open = true;
+  fileView.element.hidden = false;
+  document.body.classList.add("is-reading-file");
+}
+
+function closeFileView() {
+  if (!fileView.open) return;
+  fileView.open = false;
+  fileView.element.hidden = true;
+  document.body.classList.remove("is-reading-file");
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !fileView.open || shown.full || !picker.hidden) return;
+  if (event.target.closest?.("input, textarea")) return;
+  event.preventDefault();
+  remember();
+  closeFileView();
 });
 
 async function refresh() {

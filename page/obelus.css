@@ -26,6 +26,7 @@
   --hunk-row: #eef1f6;
   --minimap-width: 72px;
   --find-match: #ffe27a;
+  --landed: rgba(45, 91, 215, 0.16);
   --find-current: #ffab4a;
   --find-minimap: rgba(240, 180, 0, 0.75);
 }
@@ -67,20 +68,38 @@ button { font: inherit; color: inherit; }
 .tree-removed { color: var(--removed); }
 .review { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .review-bar { flex: none; box-sizing: border-box; height: var(--review-bar-height); display: flex; align-items: center; gap: 12px; padding: 0 var(--strip-inset); background: var(--chrome); border-bottom: 1px solid var(--border); }
-.review-steps { display: flex; gap: 2px; }
+.review-steps, .review-history { display: flex; gap: 2px; }
 .review-find { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .find-field { width: 220px; box-sizing: border-box; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; outline: none; -webkit-user-select: text; user-select: text; }
 .find-field:focus { border-color: var(--accent); }
 .find-count { min-width: 64px; color: var(--subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
 body.show-graphs .review-find { display: none; }
 body.show-graphs .review-choices { margin-left: auto; }
+::highlight(goto) { color: var(--accent); text-decoration: underline; }
+body.is-pointing .diff-code, body.is-pointing .file-code { cursor: pointer; }
+.diff-row.is-landed > span, .file-line.is-landed > span { background-image: linear-gradient(var(--landed), var(--landed)); }
+.file-view { position: absolute; top: var(--review-bar-height); right: 0; bottom: 0; left: 0; z-index: 9; display: flex; flex-direction: column; background: var(--raised); }
+.file-view[hidden] { display: none; }
+.file-lines { flex: 1 1 0; min-height: 0; overflow: auto; padding-bottom: 40vh; font: 12px/18px "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; -webkit-user-select: text; user-select: text; }
+.file-line { display: flex; white-space: pre; }
+.file-line > .diff-number { flex: none; min-width: 48px; box-sizing: border-box; }
+.file-code { padding-right: 16px; }
+body.is-reading-file .review-steps, body.is-reading-file .review-find, body.is-reading-file .review-choices { visibility: hidden; }
+.place-picker { position: fixed; z-index: 30; min-width: 280px; max-width: min(640px, calc(100vw - 16px)); max-height: 320px; overflow: auto; padding: 4px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, 0.14); }
+.place-picker[hidden] { display: none; }
+.picker-title { padding: 4px 8px 6px; color: var(--subtle); font-size: 11px; }
+.picker-row { width: 100%; display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; border: none; border-radius: 5px; background: none; text-align: left; cursor: pointer; }
+.picker-row:hover:not(:disabled), .picker-row:focus { background: rgba(0, 0, 0, 0.06); outline: none; }
+.picker-row:disabled { cursor: default; color: var(--subtle); }
+.picker-where { flex: none; font-weight: 600; white-space: nowrap; }
+.picker-code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); font: 11px/16px "Geist Mono", ui-monospace, Menlo, monospace; }
 ::highlight(find) { background-color: var(--find-match); }
 ::highlight(find-current) { background-color: var(--find-current); }
 .review-choices { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(0, 0, 0, 0.05); }
-.review-step, .review-choice { width: 28px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
-.review-step:hover:not(:disabled), .review-choice[aria-pressed="false"]:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
-.review-step:disabled { opacity: 0.35; }
-.review-step svg, .review-choice svg, .file-full svg, .full-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.review-step, .review-history-step, .review-choice { width: 28px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
+.review-step:hover:not(:disabled), .review-history-step:hover:not(:disabled), .review-choice[aria-pressed="false"]:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
+.review-step:disabled, .review-history-step:disabled { opacity: 0.35; }
+.review-step svg, .review-history-step svg, .review-choice svg, .file-full svg, .full-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .review-choice[aria-pressed="true"] { background: var(--raised); border-color: var(--border); color: var(--text); }
 .review-body { flex: 1 1 0; min-height: 0; display: flex; }
 .minimap { position: relative; flex: 0 0 var(--minimap-width); border-left: 1px solid var(--border); background: var(--chrome); cursor: pointer; overflow: hidden; }
