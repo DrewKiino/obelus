@@ -174,6 +174,36 @@ fn handle(page: &Page, stream: TcpStream) {
                 Err(error) => refuse(stream, "409 Conflict", &error.0),
             }
         }
+        ("GET", "/api/places") => {
+            let (Some(id), Some(file), Some(line), Some(column)) = (
+                request.parameter("id"),
+                request.parameter("file"),
+                request.parameter("line").and_then(|line| line.parse().ok()),
+                request
+                    .parameter("column")
+                    .and_then(|column| column.parse().ok()),
+            ) else {
+                return refuse(
+                    stream,
+                    "400 Bad Request",
+                    "id, file, line and column are required",
+                );
+            };
+            match page.watching.places(id, file, line, column) {
+                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
+        ("GET", "/api/file") => {
+            let (Some(id), Some(file)) = (request.parameter("id"), request.parameter("file"))
+            else {
+                return refuse(stream, "400 Bad Request", "id and file are required");
+            };
+            match page.watching.file(id, file) {
+                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
         ("GET", "/api/drawing") => {
             let (Some(id), Some(sequence)) =
                 (request.parameter("id"), request.parameter("sequence"))

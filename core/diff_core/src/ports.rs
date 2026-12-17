@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde::Serialize;
+
 use crate::diff::FileChange;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,11 +49,34 @@ pub struct Call {
     pub target: Function,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Place {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub inside: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaceKind {
+    Definition,
+    Callers,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Places {
+    pub kind: PlaceKind,
+    pub places: Vec<Place>,
+}
+
 pub trait Language: Send {
     fn name(&self) -> &'static str;
     fn owns(&self, path: &str) -> bool;
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError>;
     fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError>;
+    fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
-use crate::domain::watch::{Shared, Signal, Watch};
+use crate::domain::watch::{Shared, SharedLanguages, Signal, Watch};
 
 const SHORT_SHA: usize = 10;
 
@@ -51,7 +51,7 @@ fn work(
     shared: Arc<Shared>,
     signals: Receiver<Signal>,
     repo: Box<dyn Repo>,
-    mut languages: Vec<Box<dyn Language>>,
+    languages: SharedLanguages,
 ) {
     let ended = loop {
         let Ok(first) = signals.recv() else {
@@ -73,7 +73,7 @@ fn work(
         };
         locked(&shared.state).branch = branch;
         observe(&inner);
-        let outcome = build(repo.as_ref(), &record.baseline, &mut languages);
+        let outcome = build(repo.as_ref(), &record.baseline, &mut locked(&languages));
         {
             let mut state = locked(&shared.state);
             state.outcome = Some(outcome);
@@ -146,12 +146,14 @@ impl Watching {
             })
         };
         let watcher = self.inner.ports.changes.watch(&folder, on_change)?;
-        let languages = self.inner.ports.languages.for_folder(&folder);
+        let languages: SharedLanguages =
+            Arc::new(Mutex::new(self.inner.ports.languages.for_folder(&folder)));
         let _ = signal.send(Signal::Changed);
         {
             let inner = Arc::downgrade(&self.inner);
             let record = record.clone();
             let shared = shared.clone();
+            let languages = languages.clone();
             std::thread::spawn(move || work(inner, record, shared, signals, repo, languages));
         }
         locked(&self.inner.watches).insert(
@@ -160,6 +162,7 @@ impl Watching {
                 record,
                 shared,
                 signal,
+                languages,
                 _watcher: watcher,
             },
         );
@@ -276,6 +279,52 @@ impl Watching {
         let repo = self.inner.ports.repos.open(Path::new(&folder), &baseline);
         let patch = repo.patch(file, diff_core::review::REVIEW_CONTEXT_LINES)?;
         serde_json::to_string(&diff_core::review::file_diff(&patch))
+            .map_err(|error| PortError(error.to_string()))
+    }
+
+    fn record_of(&self, id: &str) -> Result<(WatchRecord, SharedLanguages), PortError> {
+        locked(&self.inner.watches)
+            .get(id)
+            .map(|watch| (watch.record.clone(), watch.languages.clone()))
+            .ok_or_else(|| PortError(format!("no watch has id {id}")))
+    }
+
+    pub fn places(
+        &self,
+        id: &str,
+        file: &str,
+        line: u32,
+        column: u32,
+    ) -> Result<String, PortError> {
+        let (_, languages) = self.record_of(id)?;
+        let mut languages = locked(&languages);
+        let language = languages
+            .iter_mut()
+            .find(|language| language.owns(file))
+            .ok_or_else(|| PortError(format!("no language server reads {file}")))?;
+        let places = language.places(file, line, column)?;
+        serde_json::to_string(&places).map_err(|error| PortError(error.to_string()))
+    }
+
+    pub fn file(&self, id: &str, file: &str) -> Result<String, PortError> {
+        let (record, _) = self.record_of(id)?;
+        let folder = Path::new(&record.folder);
+        let inside = folder
+            .join(file)
+            .canonicalize()
+            .ok()
+            .zip(folder.canonicalize().ok())
+            .is_some_and(|(path, folder)| path.starts_with(folder));
+        if !inside {
+            return Err(PortError(format!(
+                "{file} is not a file in the watched folder"
+            )));
+        }
+        let repo = self.inner.ports.repos.open(folder, &record.baseline);
+        let lines = repo
+            .folder_lines(file)?
+            .ok_or_else(|| PortError(format!("{file} could not be read as text")))?;
+        serde_json::to_string(&serde_json::json!({ "lines": lines }))
             .map_err(|error| PortError(error.to_string()))
     }
 

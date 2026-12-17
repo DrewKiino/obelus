@@ -1,9 +1,11 @@
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
-use diff_core::WatchRecord;
+use diff_core::{Language, WatchRecord};
 
 use super::build::Built;
+
+pub type SharedLanguages = Arc<Mutex<Vec<Box<dyn Language>>>>;
 
 #[derive(Default)]
 pub struct State {
@@ -29,6 +31,7 @@ pub struct Watch {
     pub record: WatchRecord,
     pub shared: Arc<Shared>,
     pub signal: Sender<Signal>,
+    pub languages: SharedLanguages,
     pub _watcher: Box<dyn Send>,
 }
 

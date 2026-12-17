@@ -5,11 +5,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::common::lock::{locked, waited};
-use diff_core::{Call, Function, PortError};
+use diff_core::{Call, Function, Place, PlaceKind, Places, PortError};
 use indexmap::{IndexMap, IndexSet};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
 
+const PLACE_TEXT_LIMIT: usize = 200;
 const PATH_KEEPS: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
@@ -287,6 +288,7 @@ impl LspServer {
                     "textDocument": {
                         "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                         "callHierarchy": {"dynamicRegistration": false},
+                        "definition": {"linkSupport": true},
                         "synchronization": {"didSave": true}
                     },
                     "window": {"workDoneProgress": true},
@@ -453,6 +455,63 @@ impl LspServer {
         Ok(calls)
     }
 
+    pub fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError> {
+        let (uri, _) = self.sync(path)?;
+        let at = json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": line.saturating_sub(1), "character": column}
+        });
+        let found = self.request("textDocument/definition", at.clone())?;
+        let definitions = locations_of(&found);
+        let clicked = self.root.join(path);
+        let on_definition = definitions.iter().any(|(target, range)| {
+            *target == clicked && holds(range, line.saturating_sub(1), column)
+        });
+        if !on_definition {
+            return Ok(Places {
+                kind: PlaceKind::Definition,
+                places: definitions
+                    .iter()
+                    .map(|(target, range)| self.place(target, &range["start"]))
+                    .collect(),
+            });
+        }
+        let items = self.request("textDocument/prepareCallHierarchy", at)?;
+        let mut places = Vec::new();
+        if let Some(item) = items.as_array().and_then(|items| items.first()).cloned() {
+            let incoming = self.request("callHierarchy/incomingCalls", json!({"item": item}))?;
+            for call in incoming.as_array().into_iter().flatten() {
+                let caller = path_of_uri(call["from"]["uri"].as_str().unwrap_or_default());
+                for range in call["fromRanges"].as_array().into_iter().flatten() {
+                    places.push(self.place(&caller, &range["start"]));
+                }
+            }
+        }
+        Ok(Places {
+            kind: PlaceKind::Callers,
+            places,
+        })
+    }
+
+    fn place(&self, absolute: &Path, start: &Value) -> Place {
+        let line = line_of(start);
+        let text = std::fs::read_to_string(absolute)
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .nth(line as usize - 1)
+                    .map(|line| line.trim().to_string())
+            })
+            .unwrap_or_default();
+        Place {
+            path: self.relative(absolute),
+            line,
+            column: column_of(start),
+            inside: absolute.starts_with(&self.root),
+            text: text.chars().take(PLACE_TEXT_LIMIT).collect(),
+        }
+    }
+
     fn target_of(
         &mut self,
         item: &Value,
@@ -497,6 +556,39 @@ impl LspServer {
         }
         Ok(target)
     }
+}
+
+fn locations_of(found: &Value) -> Vec<(PathBuf, Value)> {
+    let listed = match found {
+        Value::Array(items) => items.clone(),
+        Value::Null => Vec::new(),
+        single => vec![single.clone()],
+    };
+    listed
+        .iter()
+        .filter_map(|location| {
+            let uri = location["targetUri"]
+                .as_str()
+                .or_else(|| location["uri"].as_str())?;
+            let range = if location["targetSelectionRange"].is_object() {
+                location["targetSelectionRange"].clone()
+            } else {
+                location["range"].clone()
+            };
+            Some((path_of_uri(uri), range))
+        })
+        .collect()
+}
+
+fn holds(range: &Value, line: u32, column: u32) -> bool {
+    let point = |position: &Value| {
+        (
+            position["line"].as_u64().unwrap_or(0),
+            position["character"].as_u64().unwrap_or(0),
+        )
+    };
+    let at = (u64::from(line), u64::from(column));
+    point(&range["start"]) <= at && at <= point(&range["end"])
 }
 
 #[derive(Clone, Default)]

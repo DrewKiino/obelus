@@ -8,8 +8,8 @@ pub mod sequences;
 pub use draw::{Fonts, font_faces_css};
 pub use graph::build;
 pub use ports::{
-    Call, Changes, Function, Language, Languages, Liveness, PortError, Repo, Repos, Store,
-    WatchRecord,
+    Call, Changes, Function, Language, Languages, Liveness, Place, PlaceKind, Places, PortError,
+    Repo, Repos, Store, WatchRecord,
 };
 pub use sequences::Sequences;
 

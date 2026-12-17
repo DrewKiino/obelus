@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use diff_core::{Call, Function, Language, PortError};
+use diff_core::{Call, Function, Language, Places, PortError};
 use serde_json::json;
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
@@ -65,5 +65,9 @@ impl Language for TypeScript {
 
     fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError> {
         self.server()?.calls(function, &holder_name)
+    }
+
+    fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError> {
+        self.server()?.places(path, line, column)
     }
 }

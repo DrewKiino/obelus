@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use diff_core::{Call, Function, Language, PortError};
+use diff_core::{Call, Function, Language, Places, PortError};
 use indexmap::IndexSet;
 use serde_json::json;
 
@@ -112,5 +112,9 @@ impl Language for Rust {
     fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError> {
         self.server_for(&function.path)?
             .calls(function, &holder_name)
+    }
+
+    fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError> {
+        self.server_for(path)?.places(path, line, column)
     }
 }
