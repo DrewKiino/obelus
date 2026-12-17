@@ -1,6 +1,6 @@
 const defaultLayout = "branches|history|files|diffs|map";
 const panelGrowth = { diffs: 2, map: 1 };
-const panelWidths = { branches: "200px", history: "18%", files: "16%" };
+const panelWidths = { branches: "15%", history: "15%", files: "20%" };
 const edgeShare = 0.3;
 const keptScrolls = [".branch-list", ".history-list", ".change-tree", ".files"];
 
