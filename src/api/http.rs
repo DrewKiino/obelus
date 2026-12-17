@@ -3,8 +3,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
+use uml::PortError;
 
 use crate::api::events::Events;
+use crate::domain::settings;
+use crate::infra::settings::SqliteSettings;
 use crate::service::watch_service::Watching;
 
 const INDEX: &str = include_str!("../../page/index.html");
@@ -32,6 +35,7 @@ struct Page {
     key: String,
     port: u16,
     watching: Watching,
+    settings: Arc<SqliteSettings>,
     events: Arc<Events>,
 }
 
@@ -233,12 +237,39 @@ fn handle(page: &Page, stream: TcpStream) {
                 Err(error) => refuse(stream, "404 Not Found", &error.0),
             }
         }
+        ("GET", "/api/settings") => {
+            match page.settings.all().and_then(|all| {
+                serde_json::to_vec(&all).map_err(|error| PortError(error.to_string()))
+            }) {
+                Ok(body) => respond(stream, "200 OK", "application/json", &body),
+                Err(error) => refuse(stream, "500 Internal Server Error", &error.0),
+            }
+        }
+        ("POST", "/api/settings") => {
+            let (Some(key), Some(value)) = (request.parameter("key"), request.parameter("value"))
+            else {
+                return refuse(stream, "400 Bad Request", "key and value are required");
+            };
+            if !settings::accepts(key, value) {
+                return refuse(stream, "400 Bad Request", "obelus has no such setting");
+            }
+            match page.settings.set(key, value) {
+                Ok(()) => respond(stream, "204 No Content", "text/plain", b""),
+                Err(error) => refuse(stream, "500 Internal Server Error", &error.0),
+            }
+        }
         ("GET", "/api/events") => subscribe(stream, &page.events),
         _ => refuse(stream, "404 Not Found", "not found"),
     }
 }
 
-pub fn listen(listener: TcpListener, key: String, watching: Watching, events: Arc<Events>) {
+pub fn listen(
+    listener: TcpListener,
+    key: String,
+    watching: Watching,
+    settings: Arc<SqliteSettings>,
+    events: Arc<Events>,
+) {
     let port = listener
         .local_addr()
         .map(|address| address.port())
@@ -247,6 +278,7 @@ pub fn listen(listener: TcpListener, key: String, watching: Watching, events: Ar
         key,
         port,
         watching,
+        settings,
         events,
     });
     std::thread::spawn(move || {

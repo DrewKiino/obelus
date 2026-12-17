@@ -59,6 +59,11 @@ button { font: inherit; color: inherit; }
 .change-totals .tree-counts { margin-left: 0; font-size: 12px; }
 .tree-search { flex: 1 1 0; min-width: 0; box-sizing: border-box; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; outline: none; -webkit-user-select: text; user-select: text; }
 .tree-search:focus { border-color: var(--accent); }
+.tree-sort { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtle); font: inherit; font-size: 12px; }
+.tree-sort:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
+.tree-sort[aria-pressed="true"] { background: var(--raised); border-color: var(--border); color: var(--text); }
+.tree-sort svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.tree-sort-name:empty { display: none; }
 .tree-row.is-empty { color: var(--subtle); }
 .change-tree { flex: 1 1 0; min-height: 0; overflow: auto; padding: 6px 0; }
 .tree-row { box-sizing: border-box; height: var(--tree-row-height); display: flex; align-items: center; gap: 6px; padding-right: 10px; white-space: nowrap; }

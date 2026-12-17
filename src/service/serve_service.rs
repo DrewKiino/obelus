@@ -11,6 +11,7 @@ use crate::infra::git::GitRepos;
 use crate::infra::highlight::TreeSitter;
 use crate::infra::language::LanguageServers;
 use crate::infra::login_path;
+use crate::infra::settings::SqliteSettings;
 use crate::infra::store::SqliteStore;
 use crate::infra::watcher::FileChanges;
 use crate::service::watch_service::{Ports, Watching};
@@ -82,7 +83,8 @@ pub fn run(port: u16) -> Result<(), String> {
     );
     watching.restore().map_err(|error| error.0)?;
     socket::listen(control, watching.clone());
-    http::listen(page, key, watching.clone(), events);
+    let settings = Arc::new(SqliteSettings::open(&paths.store()).map_err(|error| error.0)?);
+    http::listen(page, key, watching.clone(), settings, events);
     announce(&url)?;
     drop(start);
     loop {

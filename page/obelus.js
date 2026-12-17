@@ -23,11 +23,12 @@ const list = document.querySelector(".files");
 const changeTree = document.querySelector(".change-tree");
 const changeCounts = document.querySelector(".change-counts");
 const treeSearch = document.querySelector(".tree-search");
+const treeSort = document.querySelector(".tree-sort");
 const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), searchFolded: new Set(), search: "", folders: new Map(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", folders: new Map(), treeId: null, scrolls: new Map(), full: null, ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -588,11 +589,44 @@ function dropSections() {
   shown.sections.clear();
 }
 
+const fileSorts = {
+  none: { next: "net", name: "", title: "Sort by name", score: null },
+  net: { next: "total", name: "Net", title: "Sorted by most net changed: added minus removed", score: (tally) => tally.added - tally.removed },
+  total: { next: "none", name: "Total", title: "Sorted by most total changed: added plus removed", score: (tally) => tally.added + tally.removed },
+};
+
+function sortedByChoice(entries, tallyOf, nameOf) {
+  const score = fileSorts[shown.sort].score;
+  const scoreOf = (entry) => (score ? score(tallyOf(entry)) : 0);
+  return [...entries].sort((left, right) => scoreOf(right) - scoreOf(left) || nameOf(left).localeCompare(nameOf(right)));
+}
+
+function sortedFolders(folder) {
+  return sortedByChoice(folder.folders.entries(), ([, child]) => folderTotals(child), ([name]) => name);
+}
+
+function sortedFiles(folder) {
+  return sortedByChoice(folder.files, ({ file }) => file, ({ name }) => name);
+}
+
+function renderSort() {
+  const sort = fileSorts[shown.sort];
+  treeSort.title = sort.title;
+  treeSort.setAttribute("aria-label", sort.title);
+  treeSort.setAttribute("aria-pressed", String(sort.score !== null));
+  treeSort.querySelector(".tree-sort-name").textContent = sort.name;
+}
+
+treeSort.addEventListener("click", async () => {
+  shown.sort = fileSorts[shown.sort].next;
+  renderSort();
+  await refresh();
+  await api(`api/settings?${query({ key: "file_sort", value: shown.sort })}`, { method: "POST" });
+});
+
 function orderedFiles(folder, files) {
-  const folders = [...folder.folders.entries()].sort(([left], [right]) => left.localeCompare(right));
-  for (const [, child] of folders) orderedFiles(child, files);
-  const own = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
-  for (const { file } of own) files.push(file);
+  for (const [, child] of sortedFolders(folder)) orderedFiles(child, files);
+  for (const { file } of sortedFiles(folder)) files.push(file);
   return files;
 }
 
@@ -1275,8 +1309,7 @@ function fileRow(depth, name, file) {
 }
 
 function childFolders(folder, prefix) {
-  return [...folder.folders.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+  return sortedFolders(folder)
     .map(([name, child]) => {
       const shownFolder = compacted(name, child);
       return { name: shownFolder.name, folder: shownFolder.folder, key: `${prefix}${shownFolder.name}/` };
@@ -1293,8 +1326,7 @@ function treeRows(folder, depth, prefix, rows) {
     rows.push(folderRow(depth, child.name, child.key, child.folder));
     if (!foldedNow().has(child.key)) treeRows(child.folder, depth + 1, child.key, rows);
   }
-  const files = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
-  for (const { name, file } of files) rows.push(fileRow(depth, name, file));
+  for (const { name, file } of sortedFiles(folder)) rows.push(fileRow(depth, name, file));
   return rows;
 }
 
@@ -1759,5 +1791,8 @@ tabs.addEventListener("click", async (event) => {
 });
 
 applyShowing();
+const savedSettings = await (await api("api/settings")).json();
+if (fileSorts[savedSettings.file_sort]) shown.sort = savedSettings.file_sort;
+renderSort();
 new EventSource("api/events").addEventListener("message", refresh);
 await refresh();
