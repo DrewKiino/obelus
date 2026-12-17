@@ -11,6 +11,8 @@ const REMOVED: &str = "#D2291F";
 pub(super) const LIGHT_THEME_CSS: &str = concat!(
     "svg{font-family:Geist,system-ui,sans-serif}",
     ".lane text{font-size:13px;font-weight:700;fill:#11171D}",
+    ".cf rect{fill:#11171D;fill-opacity:0.03;stroke:#C9CDD2;stroke-width:1;stroke-dasharray:5 4}",
+    ".cf text{font-size:11.5px;font-weight:700;fill:#5D646C;paint-order:stroke;stroke:#FFFFFF;stroke-width:4px;stroke-linejoin:round}",
     ".bx rect{stroke-width:1.2}",
     ".bx text{font-size:12.5px;font-weight:600;fill:#11171D;text-anchor:middle}",
     ".bx text.m{font-size:11.5px;font-weight:400;fill:#5D646C}",

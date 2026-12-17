@@ -1,18 +1,25 @@
+use std::collections::HashMap;
+
 use indexmap::{IndexMap, IndexSet};
 
 use super::canvas::{Anchor, Canvas, TextAt};
 use super::style::status_class;
 use super::text::{Weight, esc, sans_width};
-use uml::sequences::{Components, Status};
+use uml::sequences::{Component, Components, Status, Uses};
 
 const BOX_HEIGHT: f64 = 52.0;
 const BOX_PAD: f64 = 18.0;
 const BOX_MIN_WIDTH: f64 = 140.0;
-const BOX_GAP: f64 = 48.0;
-const ROW_GAP: f64 = 72.0;
+const BOX_GAP: f64 = 32.0;
+const ROW_GAP: f64 = 56.0;
 const NAME_SIZE: f64 = 12.5;
 const COUNT_SIZE: f64 = 11.5;
 const PAIR_OFFSET: f64 = 6.0;
+const FRAME_PAD: f64 = 16.0;
+const FRAME_LABEL_BAND: f64 = 22.0;
+const FRAME_LABEL_SIZE: f64 = 11.5;
+const FRAME_RADIUS: f64 = 10.0;
+const FRAME_TOP: f64 = FRAME_PAD + FRAME_LABEL_BAND;
 
 pub(super) struct Laid {
     pub(super) canvas: Canvas,
@@ -21,6 +28,7 @@ pub(super) struct Laid {
     pub(super) statuses: Vec<Status>,
 }
 
+#[derive(Clone, Copy)]
 struct Placed {
     x: f64,
     y: f64,
@@ -53,60 +61,260 @@ fn count_line(changed: usize) -> String {
     }
 }
 
-fn ranks(components: &Components) -> IndexMap<&str, usize> {
-    let callees: IndexMap<&str, Vec<&str>> = components
-        .boxes
+fn box_width(label: &str, changed: usize) -> f64 {
+    let name = sans_width(label, NAME_SIZE, Weight::SemiBold);
+    let count = sans_width(&count_line(changed), COUNT_SIZE, Weight::Regular);
+    (name.max(count) + 2.0 * BOX_PAD).max(BOX_MIN_WIDTH)
+}
+
+#[derive(Default)]
+struct Folder<'a> {
+    own: Option<&'a Component>,
+    inside: IndexMap<&'a str, Folder<'a>>,
+}
+
+impl<'a> Folder<'a> {
+    fn of(components: &'a Components) -> Self {
+        let mut root = Folder::default();
+        for component in &components.boxes {
+            let segments: Vec<&str> = component.folder.split('/').collect();
+            root.insert(&segments, component);
+        }
+        root
+    }
+
+    fn insert(&mut self, segments: &[&'a str], component: &'a Component) {
+        match segments.split_first() {
+            None => self.own = Some(component),
+            Some((first, rest)) => self
+                .inside
+                .entry(*first)
+                .or_default()
+                .insert(rest, component),
+        }
+    }
+
+    fn items(&self) -> Vec<Item<'a>> {
+        self.inside
+            .iter()
+            .filter_map(|(&name, folder)| {
+                if folder.inside.is_empty() {
+                    return folder.own.map(|component| Item::Box {
+                        component,
+                        label: name,
+                    });
+                }
+                let own = folder.own.map(|component| Item::Box {
+                    component,
+                    label: name,
+                });
+                Some(Item::Frame {
+                    label: name,
+                    items: own.into_iter().chain(folder.items()).collect(),
+                })
+            })
+            .collect()
+    }
+}
+
+enum Item<'a> {
+    Box {
+        component: &'a Component,
+        label: &'a str,
+    },
+    Frame {
+        label: &'a str,
+        items: Vec<Item<'a>>,
+    },
+}
+
+impl<'a> Item<'a> {
+    fn folders(&self, into: &mut Vec<&'a str>) {
+        match self {
+            Item::Box { component, .. } => into.push(component.folder.as_str()),
+            Item::Frame { items, .. } => items.iter().for_each(|item| item.folders(into)),
+        }
+    }
+}
+
+struct FrameAt<'a> {
+    label: &'a str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Default)]
+struct Block<'a> {
+    width: f64,
+    height: f64,
+    boxes: Vec<(&'a Component, &'a str, Placed)>,
+    frames: Vec<FrameAt<'a>>,
+}
+
+impl<'a> Block<'a> {
+    fn absorb(&mut self, inner: Block<'a>, dx: f64, dy: f64) {
+        self.boxes
+            .extend(inner.boxes.into_iter().map(|(component, label, place)| {
+                let moved = Placed {
+                    x: place.x + dx,
+                    y: place.y + dy,
+                    width: place.width,
+                };
+                (component, label, moved)
+            }));
+        self.frames
+            .extend(inner.frames.into_iter().map(|frame| FrameAt {
+                x: frame.x + dx,
+                y: frame.y + dy,
+                ..frame
+            }));
+    }
+}
+
+fn block<'a>(item: &Item<'a>, uses: &[Uses]) -> Block<'a> {
+    match item {
+        Item::Box { component, label } => {
+            let width = box_width(label, component.changed);
+            Block {
+                width,
+                height: BOX_HEIGHT,
+                boxes: vec![(
+                    component,
+                    label,
+                    Placed {
+                        x: 0.0,
+                        y: 0.0,
+                        width,
+                    },
+                )],
+                frames: Vec::new(),
+            }
+        }
+        Item::Frame { label, items } => {
+            let inner = arranged(items, uses);
+            let content = inner
+                .width
+                .max(sans_width(label, FRAME_LABEL_SIZE, Weight::Bold));
+            let width = content + 2.0 * FRAME_PAD;
+            let height = FRAME_TOP + inner.height + FRAME_PAD;
+            let mut framed = Block {
+                width,
+                height,
+                boxes: Vec::new(),
+                frames: vec![FrameAt {
+                    label,
+                    x: 0.0,
+                    y: 0.0,
+                    width,
+                    height,
+                }],
+            };
+            let dx = FRAME_PAD + (content - inner.width) / 2.0;
+            framed.absorb(inner, dx, FRAME_TOP);
+            framed
+        }
+    }
+}
+
+fn arranged<'a>(items: &[Item<'a>], uses: &[Uses]) -> Block<'a> {
+    let blocks: Vec<Block<'a>> = items.iter().map(|item| block(item, uses)).collect();
+    let mut holder: HashMap<&str, usize> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let mut folders = Vec::new();
+        item.folders(&mut folders);
+        holder.extend(folders.into_iter().map(|folder| (folder, index)));
+    }
+    let edges: IndexSet<(usize, usize)> = uses
         .iter()
-        .map(|component| {
-            let to = components
-                .uses
-                .iter()
-                .filter(|uses| uses.from == component.folder)
-                .map(|uses| uses.to.as_str())
-                .collect();
-            (component.folder.as_str(), to)
+        .filter_map(|uses| {
+            let from = *holder.get(uses.from.as_str())?;
+            let to = *holder.get(uses.to.as_str())?;
+            (from != to).then_some((from, to))
         })
         .collect();
-    let mut forward: Vec<(&str, &str)> = Vec::new();
-    let mut done: IndexSet<&str> = IndexSet::new();
-    let mut open: IndexSet<&str> = IndexSet::new();
-    fn visit<'a>(
-        folder: &'a str,
-        callees: &IndexMap<&'a str, Vec<&'a str>>,
-        done: &mut IndexSet<&'a str>,
-        open: &mut IndexSet<&'a str>,
-        forward: &mut Vec<(&'a str, &'a str)>,
+    let rank = ranks(blocks.len(), &edges);
+    let rows = rank.iter().max().map_or(0, |deepest| deepest + 1);
+    let mut row_widths = vec![0.0_f64; rows];
+    let mut row_heights = vec![0.0_f64; rows];
+    let mut row_x: Vec<f64> = Vec::with_capacity(blocks.len());
+    for (index, placed) in blocks.iter().enumerate() {
+        let row = rank[index];
+        if row_widths[row] > 0.0 {
+            row_widths[row] += BOX_GAP;
+        }
+        row_x.push(row_widths[row]);
+        row_widths[row] += placed.width;
+        row_heights[row] = row_heights[row].max(placed.height);
+    }
+    let width = row_widths.iter().copied().fold(0.0, f64::max);
+    let mut row_y = Vec::with_capacity(rows);
+    let mut height = 0.0_f64;
+    for (row, row_height) in row_heights.iter().enumerate() {
+        if row > 0 {
+            height += ROW_GAP;
+        }
+        row_y.push(height);
+        height += row_height;
+    }
+    let mut whole = Block {
+        width,
+        height,
+        ..Block::default()
+    };
+    for (index, placed) in blocks.into_iter().enumerate() {
+        let row = rank[index];
+        let dx = row_x[index] + (width - row_widths[row]) / 2.0;
+        whole.absorb(placed, dx, row_y[row]);
+    }
+    whole
+}
+
+fn ranks(count: usize, edges: &IndexSet<(usize, usize)>) -> Vec<usize> {
+    let mut callees: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for &(from, to) in edges {
+        callees[from].push(to);
+    }
+    fn visit(
+        node: usize,
+        callees: &[Vec<usize>],
+        done: &mut [bool],
+        open: &mut [bool],
+        forward: &mut Vec<(usize, usize)>,
     ) {
-        open.insert(folder);
-        for &to in callees.get(folder).into_iter().flatten() {
-            if open.contains(to) {
+        open[node] = true;
+        for &to in &callees[node] {
+            if open[to] {
                 continue;
             }
-            forward.push((folder, to));
-            if !done.contains(to) {
+            forward.push((node, to));
+            if !done[to] {
                 visit(to, callees, done, open, forward);
             }
         }
-        open.shift_remove(folder);
-        done.insert(folder);
+        open[node] = false;
+        done[node] = true;
     }
-    let called: IndexSet<&str> = components.uses.iter().map(|u| u.to.as_str()).collect();
-    let starts = callees
-        .keys()
-        .filter(|folder| !called.contains(*folder))
-        .chain(callees.keys());
-    for &folder in starts {
-        if !done.contains(folder) {
-            visit(folder, &callees, &mut done, &mut open, &mut forward);
+    let mut called = vec![false; count];
+    for &(_, to) in edges {
+        called[to] = true;
+    }
+    let mut forward: Vec<(usize, usize)> = Vec::new();
+    let mut done = vec![false; count];
+    let mut open = vec![false; count];
+    let starts = (0..count).filter(|&node| !called[node]).chain(0..count);
+    for node in starts {
+        if !done[node] {
+            visit(node, &callees, &mut done, &mut open, &mut forward);
         }
     }
-    let mut rank: IndexMap<&str, usize> = callees.keys().map(|folder| (*folder, 0)).collect();
-    for _ in 0..callees.len() {
+    let mut rank = vec![0; count];
+    for _ in 0..count {
         let mut moved = false;
         for &(from, to) in &forward {
-            let next = rank[from] + 1;
-            if rank[to] < next {
-                rank.insert(to, next);
+            if rank[to] < rank[from] + 1 {
+                rank[to] = rank[from] + 1;
                 moved = true;
             }
         }
@@ -121,38 +329,27 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
     if components.boxes.is_empty() {
         return None;
     }
-    let rank = ranks(components);
-    let rows = rank.values().max().map_or(0, |deepest| deepest + 1);
-    let mut placed: IndexMap<&str, Placed> = IndexMap::new();
-    let mut row_widths = vec![0.0_f64; rows];
-    let width_of = |folder: &str, changed: usize| {
-        let name = sans_width(folder, NAME_SIZE, Weight::SemiBold);
-        let count = sans_width(&count_line(changed), COUNT_SIZE, Weight::Regular);
-        (name.max(count) + 2.0 * BOX_PAD).max(BOX_MIN_WIDTH)
-    };
-    for component in &components.boxes {
-        let row = rank[component.folder.as_str()];
-        let width = width_of(&component.folder, component.changed);
-        if row_widths[row] > 0.0 {
-            row_widths[row] += BOX_GAP;
-        }
-        placed.insert(
-            component.folder.as_str(),
-            Placed {
-                x: row_widths[row],
-                y: row as f64 * (BOX_HEIGHT + ROW_GAP),
-                width,
-            },
-        );
-        row_widths[row] += width;
-    }
-    let width = row_widths.iter().copied().fold(0.0, f64::max);
-    for (folder, place) in placed.iter_mut() {
-        place.x += (width - row_widths[rank[folder]]) / 2.0;
-    }
-    let height = rows as f64 * (BOX_HEIGHT + ROW_GAP) - ROW_GAP;
+    let root = Folder::of(components);
+    let laid = arranged(&root.items(), &components.uses);
+    let placed: IndexMap<&str, Placed> = laid
+        .boxes
+        .iter()
+        .map(|(component, _, place)| (component.folder.as_str(), *place))
+        .collect();
 
     let mut canvas = Canvas::default();
+    for frame in &laid.frames {
+        canvas.open_group("cf");
+        canvas.rect(
+            "",
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+            FRAME_RADIUS,
+        );
+        canvas.close_group();
+    }
     let mut statuses: IndexSet<Status> = IndexSet::new();
     let pairs: IndexSet<(&str, &str)> = components
         .uses
@@ -183,8 +380,18 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
         let class = status_class(uses.status);
         canvas.path(&format!("sm {class}"), &[start, end], class);
     }
-    for component in &components.boxes {
-        let place = &placed[component.folder.as_str()];
+    canvas.open_group("cf");
+    for frame in &laid.frames {
+        canvas.text(TextAt {
+            class: "",
+            x: frame.x + FRAME_PAD,
+            y: frame.y + FRAME_PAD + 2.0,
+            anchor: Anchor::Start,
+            markup: &esc(frame.label),
+        });
+    }
+    canvas.close_group();
+    for (component, label, place) in &laid.boxes {
         statuses.insert(component.status);
         canvas.open_group(&format!("bx {}", status_class(component.status)));
         canvas.rect("", place.x, place.y, place.width, BOX_HEIGHT, 8.0);
@@ -194,7 +401,7 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
             x: cx,
             y: cy - 3.0,
             anchor: Anchor::Middle,
-            markup: &esc(&component.folder),
+            markup: &esc(label),
         });
         canvas.text(TextAt {
             class: "m",
@@ -207,8 +414,8 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
     }
     Some(Laid {
         canvas,
-        width,
-        height,
+        width: laid.width,
+        height: laid.height,
         statuses: statuses.into_iter().collect(),
     })
 }
