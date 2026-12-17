@@ -10,7 +10,6 @@ use diff::{FileChange, FileKind, MoveSyntax, moved_in};
 struct Touched {
     function: Function,
     status: Status,
-    language: usize,
 }
 
 struct Reading<'a> {
@@ -99,76 +98,123 @@ fn slug(text: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-impl Reading<'_> {
-    fn read_touched(&mut self) {
-        let paths: Vec<String> = self.changes.keys().cloned().collect();
-        for path in paths {
-            let change = &self.changes[&path];
-            if change.kind == FileKind::Deleted {
-                continue;
+type FunctionKey = (String, u32);
+
+#[derive(Default)]
+struct LanguageReading {
+    touched: IndexMap<String, Vec<(FunctionKey, Touched)>>,
+    calls: IndexMap<(String, u32), Vec<Call>>,
+    not_read: IndexMap<String, String>,
+}
+
+fn touched_in(change: &FileChange, functions: Vec<Function>) -> Vec<(FunctionKey, Touched)> {
+    functions
+        .into_iter()
+        .filter(|function| change.touches(function.first_line, function.last_line))
+        .map(|function| {
+            let status = if change.kind == FileKind::Added
+                || change.added_all(function.first_line, function.last_line)
+            {
+                Status::New
+            } else {
+                Status::Changed
+            };
+            (key_of(&function), Touched { function, status })
+        })
+        .collect()
+}
+
+fn read_language(
+    language: &mut dyn Language,
+    changes: &IndexMap<String, FileChange>,
+    paths: Vec<&String>,
+) -> LanguageReading {
+    let mut read = LanguageReading::default();
+    for path in paths {
+        match language.functions(path) {
+            Ok(functions) => {
+                read.touched
+                    .insert(path.clone(), touched_in(&changes[path], functions));
             }
-            let Some(language) = language_of(self.languages, &path) else {
-                continue;
-            };
-            let functions = match self.languages[language].functions(&path) {
-                Ok(functions) => functions,
-                Err(refusal) => {
-                    self.not_read.insert(path, refusal.0);
-                    continue;
-                }
-            };
-            let change = &self.changes[&path];
-            for function in functions {
-                if !change.touches(function.first_line, function.last_line) {
-                    continue;
-                }
-                let status = if change.kind == FileKind::Added
-                    || change.added_all(function.first_line, function.last_line)
-                {
-                    Status::New
-                } else {
-                    Status::Changed
-                };
-                self.touched.insert(
-                    key_of(&function),
-                    Touched {
-                        function,
-                        status,
-                        language,
-                    },
-                );
+            Err(refusal) => {
+                read.not_read.insert(path.clone(), refusal.0);
             }
         }
     }
-
-    fn read_calls(&mut self) {
-        let keys: Vec<(String, u32)> = self.touched.keys().cloned().collect();
-        for key in keys {
-            let touched = &self.touched[&key];
-            let language = touched.language;
-            let function = touched.function.clone();
-            if self.not_read.contains_key(&function.path) {
-                continue;
+    for (path, touched) in &read.touched {
+        for (key, touched) in touched {
+            if read.not_read.contains_key(path) {
+                break;
             }
-            match self.languages[language].calls(&function) {
+            match language.calls(&touched.function) {
                 Ok(found) => {
                     let mut calls: Vec<Call> = found
                         .into_iter()
                         .filter(|call| !call.target.path.starts_with('/'))
                         .collect();
                     calls.sort_by_key(|call| (call.line, call.column));
-                    self.calls.insert(key, calls);
+                    read.calls.insert(key.clone(), calls);
                 }
                 Err(refusal) => {
-                    self.not_read.insert(function.path.clone(), refusal.0);
+                    read.not_read.insert(path.clone(), refusal.0);
                 }
             }
         }
-        let not_read = &self.not_read;
-        self.touched
-            .retain(|(path, _), _| !not_read.contains_key(path));
-        self.calls
-            .retain(|(path, _), _| !not_read.contains_key(path));
+    }
+    read
+}
+
+impl Reading<'_> {
+    fn read_languages(&mut self) {
+        let changes = &self.changes;
+        let mut paths_of: Vec<Vec<&String>> = vec![Vec::new(); self.languages.len()];
+        for (path, change) in changes {
+            if change.kind == FileKind::Deleted {
+                continue;
+            }
+            if let Some(index) = language_of(self.languages, path) {
+                paths_of[index].push(path);
+            }
+        }
+        let reads: Vec<LanguageReading> = std::thread::scope(|scope| {
+            let running: Vec<_> = self
+                .languages
+                .iter_mut()
+                .zip(paths_of)
+                .filter(|(_, paths)| !paths.is_empty())
+                .map(|(language, paths)| {
+                    scope.spawn(move || read_language(language.as_mut(), changes, paths))
+                })
+                .collect();
+            running
+                .into_iter()
+                .map(|reading| {
+                    reading
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect()
+        });
+        let mut touched = IndexMap::new();
+        let mut calls = IndexMap::new();
+        let mut not_read = IndexMap::new();
+        for read in reads {
+            touched.extend(read.touched);
+            calls.extend(read.calls);
+            not_read.extend(read.not_read);
+        }
+        for path in self.changes.keys() {
+            if let Some(reason) = not_read.shift_remove(path) {
+                self.not_read.insert(path.clone(), reason);
+                continue;
+            }
+            for (key, function) in touched.shift_remove(path).unwrap_or_default() {
+                if let Some(found) = calls.shift_remove(&key) {
+                    self.calls.insert(key.clone(), found);
+                }
+                self.touched.insert(key, function);
+            }
+        }
     }
 
     fn call_status(&self, caller: &Function, call: &Call) -> Status {
@@ -416,8 +462,7 @@ fn read<'a>(
         calls: IndexMap::new(),
         not_read: IndexMap::new(),
     };
-    reading.read_touched();
-    reading.read_calls();
+    reading.read_languages();
     let files: Vec<ChangedFile> = files
         .into_iter()
         .map(|file| ChangedFile {
