@@ -138,6 +138,7 @@ pub struct Shown {
     pub error: Option<String>,
     pub version: u64,
     pub drawn: bool,
+    pub changed: Vec<diff_core::sequences::ChangedFile>,
     pub files: Vec<DrawnFile>,
     pub not_read: Vec<NotRead>,
 }
@@ -426,6 +427,11 @@ impl Watching {
                     error: latest.as_ref().and_then(|outcome| outcome.clone().err()),
                     version: state.built,
                     drawn: matches!(latest, Some(Ok(_))),
+                    changed: latest
+                        .as_ref()
+                        .and_then(|outcome| outcome.as_ref().ok())
+                        .map(|built| built.sequences.files.clone())
+                        .unwrap_or_default(),
                     files: latest
                         .as_ref()
                         .and_then(|outcome| outcome.as_ref().ok())

@@ -21,10 +21,11 @@ const wheelLineHeight = 16;
 
 const tabs = document.querySelector(".tabs");
 const list = document.querySelector(".files");
+const changeTree = document.querySelector(".change-tree");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, spaceHeld: false, gesture: null, hovered: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), scrolls: new Map(), ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), chosen: new Map(), folded: new Set(), treeId: null, scrolls: new Map(), ticket: 0 };
 
 function cssPixels(name) {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
@@ -438,6 +439,7 @@ list.addEventListener("click", (event) => {
 function createSection(watch, file) {
   const element = document.createElement("section");
   element.className = "file-section";
+  element.dataset.path = file;
   const graphTabs = document.createElement("nav");
   graphTabs.className = "graph-tabs";
   element.append(fileHeader(file), graphTabs);
@@ -491,6 +493,7 @@ async function showGraph(section, watch) {
 function notReadSection({ path, reason }) {
   const element = document.createElement("section");
   element.className = "file-section is-not-read";
+  element.dataset.path = path;
   const note = document.createElement("p");
   note.className = "file-not-read";
   note.textContent = `Calls not read: ${reason}`;
@@ -554,6 +557,111 @@ async function drawFiles(watch, ticket) {
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
 }
+function sectionOf(path) {
+  return [...list.querySelectorAll(".file-section")].find((section) => section.dataset.path === path) || null;
+}
+
+function treeOf(changed) {
+  const root = { folders: new Map(), files: [] };
+  for (const file of changed) {
+    const parts = file.path.split("/");
+    let folder = root;
+    for (const part of parts.slice(0, -1)) {
+      if (!folder.folders.has(part)) folder.folders.set(part, { folders: new Map(), files: [] });
+      folder = folder.folders.get(part);
+    }
+    folder.files.push({ name: parts[parts.length - 1], file });
+  }
+  return root;
+}
+
+function compacted(name, folder) {
+  while (folder.files.length === 0 && folder.folders.size === 1) {
+    const [childName, child] = folder.folders.entries().next().value;
+    name = `${name}/${childName}`;
+    folder = child;
+  }
+  return { name, folder };
+}
+
+function treeRow(depth, className) {
+  const row = document.createElement("div");
+  row.className = `tree-row ${className}`;
+  row.style.paddingLeft = `calc(${depth} * var(--tree-indent) + 8px)`;
+  return row;
+}
+
+function folderRow(depth, name, key) {
+  const row = treeRow(depth, "is-folder");
+  row.dataset.folder = key;
+  const fold = document.createElement("span");
+  fold.className = "tree-fold";
+  fold.textContent = shown.folded.has(key) ? "▸" : "▾";
+  const label = document.createElement("span");
+  label.className = "tree-name";
+  label.textContent = name;
+  row.append(fold, label);
+  return row;
+}
+
+function fileRow(depth, name, file) {
+  const quiet = !sectionOf(file.path);
+  const row = treeRow(depth, `is-file${quiet ? " is-quiet" : ""}${file.status === "removed" ? " is-removed" : ""}`);
+  row.dataset.path = file.path;
+  row.title = file.path;
+  const dot = document.createElement("span");
+  dot.className = `tree-dot ${file.status}`;
+  const label = document.createElement("span");
+  label.className = "tree-name";
+  label.textContent = name;
+  const counts = document.createElement("span");
+  counts.className = "tree-counts";
+  if (file.added) counts.insertAdjacentHTML("beforeend", `<span class="tree-added">+${file.added}</span>`);
+  if (file.removed) counts.insertAdjacentHTML("beforeend", `<span class="tree-removed">−${file.removed}</span>`);
+  row.append(dot, label, counts);
+  return row;
+}
+
+function treeRows(folder, depth, prefix, rows) {
+  const folders = [...folder.folders.entries()].sort(([left], [right]) => left.localeCompare(right));
+  for (const [name, child] of folders) {
+    const shownFolder = compacted(name, child);
+    const key = `${prefix}${shownFolder.name}/`;
+    rows.push(folderRow(depth, shownFolder.name, key));
+    if (!shown.folded.has(key)) treeRows(shownFolder.folder, depth + 1, key, rows);
+  }
+  const files = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
+  for (const { name, file } of files) rows.push(fileRow(depth, name, file));
+  return rows;
+}
+
+function renderTree(watch) {
+  if (shown.treeId !== (watch?.id ?? null)) {
+    shown.treeId = watch?.id ?? null;
+    changeTree.scrollTop = 0;
+  }
+  if (!watch) {
+    changeTree.replaceChildren();
+    return;
+  }
+  changeTree.replaceChildren(...treeRows(treeOf(watch.changed), 0, `${watch.id}\n`, []));
+}
+
+changeTree.addEventListener("click", (event) => {
+  const folder = event.target.closest(".tree-row.is-folder");
+  if (folder) {
+    const key = folder.dataset.folder;
+    if (shown.folded.has(key)) shown.folded.delete(key);
+    else shown.folded.add(key);
+    renderTree(shown.watches.find((watch) => watch.id === shown.activeId));
+    return;
+  }
+  const file = event.target.closest(".tree-row.is-file:not(.is-quiet)");
+  if (!file) return;
+  const section = sectionOf(file.dataset.path);
+  if (section) list.scrollTop = section.offsetTop;
+});
+
 async function refresh() {
   const ticket = ++shown.ticket;
   const watches = await (await api("api/watches")).json();
@@ -562,6 +670,7 @@ async function refresh() {
   const ids = new Set(watches.map((watch) => watch.id));
   for (const key of shown.views.keys()) if (!ids.has(key.split("\n")[0])) shown.views.delete(key);
   for (const key of shown.chosen.keys()) if (!ids.has(key.split("\n")[0])) shown.chosen.delete(key);
+  for (const key of shown.folded) if (!ids.has(key.split("\n")[0])) shown.folded.delete(key);
   for (const id of shown.scrolls.keys()) if (!ids.has(id)) shown.scrolls.delete(id);
   if (!ids.has(shown.activeId)) shown.activeId = watches[0]?.id ?? null;
   const active = watches.find((watch) => watch.id === shown.activeId);
@@ -569,6 +678,8 @@ async function refresh() {
   renderTabs();
   renderStatus(active);
   await drawFiles(active, ticket);
+  if (ticket !== shown.ticket) return;
+  renderTree(active);
 }
 
 tabs.addEventListener("click", async (event) => {

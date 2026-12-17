@@ -14,6 +14,11 @@
   --graph-tabs-height: 34px;
   --canvas-fit-margin: 40px;
   --status-height: 26px;
+  --new: #197037;
+  --changed: #826420;
+  --removed: #d2291f;
+  --tree-row-height: 24px;
+  --tree-indent: 14px;
 }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--canvas); color: var(--text); font: 400 12px/16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
@@ -28,7 +33,23 @@ button { font: inherit; color: inherit; }
 .tab-folder { color: var(--subtle); font-size: 11px; line-height: 13px; white-space: nowrap; }
 .tab-close { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
 .tab-close:hover { background: rgba(0, 0, 0, 0.08); color: var(--text); }
-.files { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.panels { flex: 1 1 0; min-height: 0; display: flex; }
+.change-tree { flex: 0 0 25%; box-sizing: border-box; min-width: 0; overflow: auto; padding: 6px 0; border-right: 1px solid var(--border); background: var(--chrome); }
+.tree-row { box-sizing: border-box; height: var(--tree-row-height); display: flex; align-items: center; gap: 6px; padding-right: 10px; white-space: nowrap; }
+.tree-row.is-folder, .tree-row.is-file:not(.is-quiet) { cursor: pointer; }
+.tree-row.is-folder:hover, .tree-row.is-file:not(.is-quiet):hover { background: rgba(0, 0, 0, 0.05); }
+.tree-row.is-quiet { color: var(--subtle); opacity: 0.6; }
+.tree-fold { flex: none; width: 12px; color: var(--subtle); text-align: center; }
+.tree-dot { flex: none; width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--subtle); }
+.tree-dot.new { background: var(--new); }
+.tree-dot.changed { background: var(--changed); }
+.tree-dot.removed { background: var(--removed); }
+.tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tree-row.is-removed .tree-name { text-decoration: line-through; }
+.tree-counts { flex: none; margin-left: auto; display: flex; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.tree-added { color: var(--new); }
+.tree-removed { color: var(--removed); }
+.files { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .files-empty { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 body.is-empty .files-empty { display: flex; }
 .empty-title { font-size: 15px; line-height: 20px; font-weight: 600; }
