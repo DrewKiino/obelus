@@ -164,6 +164,16 @@ fn handle(page: &Page, stream: TcpStream) {
             Ok(body) => respond(stream, "200 OK", "application/json", &body),
             Err(error) => refuse(stream, "500 Internal Server Error", &error.to_string()),
         },
+        ("GET", "/api/diff") => {
+            let (Some(id), Some(file)) = (request.parameter("id"), request.parameter("file"))
+            else {
+                return refuse(stream, "400 Bad Request", "id and file are required");
+            };
+            match page.watching.diff(id, file) {
+                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
+                Err(error) => refuse(stream, "409 Conflict", &error.0),
+            }
+        }
         ("GET", "/api/drawing") => {
             let (Some(id), Some(sequence)) =
                 (request.parameter("id"), request.parameter("sequence"))

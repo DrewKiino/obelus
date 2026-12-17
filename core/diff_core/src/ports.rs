@@ -65,6 +65,7 @@ pub trait Repo: Send + Sync {
     fn changes(&self) -> Result<Vec<FileChange>, PortError>;
     fn baseline_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
+    fn patch(&self, path: &str, context: u32) -> Result<String, PortError>;
 }
 
 pub trait Changes: Send + Sync {

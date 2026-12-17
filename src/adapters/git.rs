@@ -139,6 +139,44 @@ impl Repo for GitRepo {
         Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
     }
 
+    fn patch(&self, path: &str, context: u32) -> Result<String, PortError> {
+        let context = format!("-U{context}");
+        let tracked = run(
+            &self.folder,
+            &[
+                "diff",
+                &context,
+                "--no-color",
+                "--no-ext-diff",
+                "--no-renames",
+                &self.baseline,
+                "--",
+                path,
+            ],
+        )?
+        .map(text)
+        .unwrap_or_default();
+        if !tracked.is_empty() || !self.folder.join(path).is_file() {
+            return Ok(tracked);
+        }
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.folder)
+            .args([
+                "diff",
+                "--no-index",
+                &context,
+                "--no-color",
+                "--no-ext-diff",
+                "--",
+                "/dev/null",
+                path,
+            ])
+            .output()
+            .map_err(|error| PortError(format!("git could not start: {error}")))?;
+        Ok(text(output.stdout))
+    }
+
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
         Ok(std::fs::read(self.folder.join(path))
             .ok()

@@ -302,6 +302,14 @@ function renderStatus(watch) {
   statusLine.replaceChildren(where, state);
 }
 
+const reviewBar = document.querySelector(".review-bar");
+const largeDiffSize = 20000;
+const showing = {
+  diffs: localStorage.getItem("obelus.showDiffs") !== "false",
+  graphs: localStorage.getItem("obelus.showGraphs") !== "false"
+};
+const sectionOfElement = new WeakMap();
+
 function fileNames(file) {
   const slash = file.lastIndexOf("/");
   const name = document.createElement("span");
@@ -314,25 +322,16 @@ function fileNames(file) {
   return [name, folder];
 }
 
-function fileHeader(file, opensFull) {
+function fileHeader(file) {
   const header = document.createElement("header");
   header.className = "file-header";
   header.title = file;
   header.append(...fileNames(file));
   const actions = document.createElement("div");
   actions.className = "file-actions";
-  actions.innerHTML = `<button type="button" class="file-step" data-step="-1" aria-label="Previous file">↑</button><button type="button" class="file-step" data-step="1" aria-label="Next file">↓</button>`;
-  if (opensFull) actions.insertAdjacentHTML("beforeend", `<button type="button" class="file-full" aria-label="Full screen">⤢</button>`);
+  actions.innerHTML = `<button type="button" class="file-full" aria-label="Full screen">⤢</button>`;
   header.append(actions);
   return header;
-}
-
-function stepSections() {
-  const sections = [...list.querySelectorAll(".file-section")];
-  sections.forEach((section, index) => {
-    section.querySelector('[data-step="-1"]').disabled = index === 0;
-    section.querySelector('[data-step="1"]').disabled = index === sections.length - 1;
-  });
 }
 
 function renderGraphTabs(nav, graphs, active) {
@@ -355,19 +354,36 @@ async function drawingOf(watchId, sequence) {
   return (await api(`api/drawing?${query({ id: watchId, sequence })}`)).text();
 }
 
-function createSection(watch, file) {
+function createSection(watchId, file) {
   const element = document.createElement("section");
   element.className = "file-section";
   element.dataset.path = file;
+  const diffBox = document.createElement("div");
+  diffBox.className = "file-diff";
+  const graphBox = document.createElement("div");
+  graphBox.className = "file-graph";
   const graphTabs = document.createElement("nav");
   graphTabs.className = "graph-tabs";
   const picture = document.createElement("div");
   picture.className = "graph-picture";
-  element.append(fileHeader(file, true), graphTabs, picture);
-  return { element, graphTabs, picture, file, watchId: watch.id, graphs: [], sequence: null, version: -1 };
+  const note = document.createElement("p");
+  note.className = "file-not-read";
+  graphBox.append(graphTabs, picture, note);
+  element.append(fileHeader(file), diffBox, graphBox);
+  const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, largeShown: false, near: false };
+  sectionOfElement.set(element, section);
+  nearObserver.observe(element);
+  return section;
 }
 
 async function showGraph(section, watch) {
+  if (!watch) return;
+  if (!section.graphs.length) {
+    section.sequence = null;
+    section.graphTabs.replaceChildren();
+    section.picture.replaceChildren();
+    return;
+  }
   const sequence = chosenSequence(section.watchId, section.file, section.graphs);
   if (sequence === section.sequence && section.version === watch.version) return;
   section.sequence = sequence;
@@ -378,73 +394,223 @@ async function showGraph(section, watch) {
   section.version = watch.version;
 }
 
-function notReadSection({ path, reason }) {
-  const element = document.createElement("section");
-  element.className = "file-section is-not-read";
-  element.dataset.path = path;
-  const note = document.createElement("p");
-  note.className = "file-not-read";
-  note.textContent = `Calls not read: ${reason}`;
-  element.append(fileHeader(path, false), note);
+function diffCode(row) {
+  const code = document.createElement("span");
+  code.className = "diff-code";
+  if (!row.marks.length) {
+    code.textContent = row.text;
+    return code;
+  }
+  const characters = Array.from(row.text);
+  let at = 0;
+  for (const [start, end] of row.marks) {
+    if (start > at) code.append(characters.slice(at, start).join(""));
+    const mark = document.createElement("span");
+    mark.className = "diff-mark";
+    mark.textContent = characters.slice(start, end).join("");
+    code.append(mark);
+    at = end;
+  }
+  if (at < characters.length) code.append(characters.slice(at).join(""));
+  return code;
+}
+
+const diffSigns = { context: " ", added: "+", removed: "−", note: "" };
+
+function diffRow(row) {
+  const element = document.createElement("div");
+  element.className = `diff-row ${row.kind}`;
+  const old = document.createElement("span");
+  old.className = "diff-number";
+  old.textContent = row.old ?? "";
+  const next = document.createElement("span");
+  next.className = "diff-number";
+  next.textContent = row.new ?? "";
+  const sign = document.createElement("span");
+  sign.className = "diff-sign";
+  sign.textContent = diffSigns[row.kind];
+  element.append(old, next, sign, diffCode(row));
   return element;
 }
 
-function placeNotRead(watch) {
-  for (const element of shown.notRead) element.remove();
-  shown.notRead = (watch?.notRead ?? []).map(notReadSection);
-  list.append(...shown.notRead);
+function diffNote(text) {
+  const note = document.createElement("p");
+  note.className = "diff-note";
+  note.textContent = text;
+  return note;
+}
+
+function renderDiff(section) {
+  const diff = section.diff;
+  if (!diff) return;
+  if (diff.binary) {
+    section.diffBox.replaceChildren(diffNote("Binary file"));
+    return;
+  }
+  if (!diff.hunks.length) {
+    section.diffBox.replaceChildren(diffNote("No text changes"));
+    return;
+  }
+  if (diff.size > largeDiffSize && !section.largeShown) {
+    const rows = diff.hunks.reduce((total, hunk) => total + hunk.rows.length, 0);
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "diff-show-large";
+    show.textContent = `Show this large diff (${rows} lines)`;
+    show.addEventListener("click", () => {
+      section.largeShown = true;
+      renderDiff(section);
+    });
+    section.diffBox.replaceChildren(show);
+    return;
+  }
+  const table = document.createElement("div");
+  table.className = "diff-table";
+  for (const hunk of diff.hunks) {
+    const header = document.createElement("div");
+    header.className = "diff-hunk";
+    header.textContent = hunk.header;
+    table.append(header, ...hunk.rows.map(diffRow));
+  }
+  section.diffBox.replaceChildren(table);
+}
+
+async function loadDiff(section, watch) {
+  if (!watch || !showing.diffs || !section.near || section.diffVersion === watch.version) return;
+  const version = watch.version;
+  section.diffVersion = version;
+  try {
+    const diff = await (await api(`api/diff?${query({ id: watch.id, file: section.file })}`)).json();
+    if (section.diffVersion !== version) return;
+    section.diff = diff;
+    renderDiff(section);
+  } catch (error) {
+    if (section.diffVersion === version) section.diffBox.replaceChildren(diffNote(`The diff could not be read: ${error.message}`));
+  }
+  renderSteps();
+}
+
+const nearObserver = new IntersectionObserver((entries) => {
+  const watch = activeWatch();
+  for (const entry of entries) {
+    const section = sectionOfElement.get(entry.target);
+    if (!section) continue;
+    section.near = entry.isIntersecting;
+    if (section.near) loadDiff(section, watch);
+  }
+}, { root: list, rootMargin: "1500px 0px" });
+
+function dropSection(section) {
+  nearObserver.unobserve(section.element);
+  section.element.remove();
 }
 
 function dropSections() {
-  for (const section of shown.sections.values()) section.element.remove();
+  for (const section of shown.sections.values()) dropSection(section);
   shown.sections.clear();
+}
+
+function orderedFiles(folder, files) {
+  const folders = [...folder.folders.entries()].sort(([left], [right]) => left.localeCompare(right));
+  for (const [, child] of folders) orderedFiles(child, files);
+  const own = [...folder.files].sort((left, right) => left.name.localeCompare(right.name));
+  for (const { file } of own) files.push(file);
+  return files;
 }
 
 async function drawFiles(watch, ticket) {
   if (shown.listedId !== (watch?.id ?? null)) {
     if (shown.listedId) shown.scrolls.set(shown.listedId, list.scrollTop);
     dropSections();
-    placeNotRead(null);
     shown.listedId = watch?.id ?? null;
   }
   if (!watch) return;
-  const wanted = new Set(watch.files.map((file) => file.path));
+  const graphsOf = new Map(watch.files.map((file) => [file.path, file.graphs]));
+  const ordered = orderedFiles(treeOf(watch.changed), []);
+  const wanted = new Set(ordered.map((file) => file.path));
   for (const [path, section] of shown.sections) {
     if (wanted.has(path)) continue;
-    section.element.remove();
+    dropSection(section);
     shown.sections.delete(path);
   }
   const firstPlacing = shown.sections.size === 0;
   const placing = [];
-  for (const file of watch.files) {
+  for (const file of ordered) {
     let section = shown.sections.get(file.path);
     if (!section) {
-      section = createSection(watch, file.path);
+      section = createSection(watch.id, file.path);
       shown.sections.set(file.path, section);
     }
-    section.graphs = file.graphs;
+    section.graphs = graphsOf.get(file.path) ?? [];
+    section.element.classList.toggle("has-graph", section.graphs.length > 0);
+    section.element.classList.toggle("is-not-read", Boolean(file.not_read));
+    section.note.textContent = file.not_read ? `Calls not read: ${file.not_read}` : "";
     list.append(section.element);
     placing.push(showGraph(section, watch));
+    loadDiff(section, watch);
   }
-  placeNotRead(watch);
-  stepSections();
   await Promise.all(placing);
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
+  renderSteps();
 }
 
-function sectionOf(path) {
-  return [...list.querySelectorAll(".file-section")].find((section) => section.dataset.path === path) || null;
+function shownSections() {
+  return [...list.querySelectorAll(".file-section")].filter((section) => section.offsetParent !== null);
 }
 
-list.addEventListener("click", (event) => {
-  const step = event.target.closest(".file-step");
-  if (step) {
-    const sections = [...list.querySelectorAll(".file-section")];
-    const target = sections[sections.indexOf(step.closest(".file-section")) + Number(step.dataset.step)];
-    if (target) list.scrollTop = target.offsetTop;
+function sectionShowing(path) {
+  return shownSections().find((section) => section.dataset.path === path) || null;
+}
+
+function currentSectionIndex(sections) {
+  const top = list.scrollTop;
+  return sections.findIndex((section) => section.offsetTop + section.offsetHeight > top + 1);
+}
+
+function renderSteps() {
+  const sections = shownSections();
+  const index = currentSectionIndex(sections);
+  const intoFirst = sections.length > 0 && list.scrollTop > sections[0].offsetTop + 1;
+  reviewBar.querySelector('[data-step="-1"]').disabled = index < 0 || (index === 0 && !intoFirst);
+  reviewBar.querySelector('[data-step="1"]').disabled = index < 0 || index >= sections.length - 1;
+}
+
+function applyShowing() {
+  document.body.classList.toggle("hide-diffs", !showing.diffs);
+  document.body.classList.toggle("hide-graphs", !showing.graphs);
+  for (const toggle of reviewBar.querySelectorAll(".review-toggle")) {
+    toggle.setAttribute("aria-pressed", String(showing[toggle.dataset.show]));
+  }
+}
+
+reviewBar.addEventListener("click", (event) => {
+  const toggle = event.target.closest(".review-toggle");
+  if (toggle) {
+    const kind = toggle.dataset.show;
+    showing[kind] = !showing[kind];
+    localStorage.setItem(kind === "diffs" ? "obelus.showDiffs" : "obelus.showGraphs", String(showing[kind]));
+    applyShowing();
+    const watch = activeWatch();
+    for (const section of shown.sections.values()) loadDiff(section, watch);
+    renderTree(watch);
+    renderSteps();
     return;
   }
+  const step = event.target.closest(".review-step");
+  if (!step) return;
+  const sections = shownSections();
+  const index = currentSectionIndex(sections);
+  if (index < 0) return;
+  const target = Number(step.dataset.step) > 0
+    ? sections[index + 1]
+    : list.scrollTop > sections[index].offsetTop + 1 ? sections[index] : sections[index - 1];
+  if (target) list.scrollTop = target.offsetTop;
+});
+
+list.addEventListener("scroll", renderSteps, { passive: true });
+
+list.addEventListener("click", (event) => {
   const full = event.target.closest(".file-full");
   if (full) {
     openFull(full.closest(".file-section").dataset.path);
@@ -622,7 +788,7 @@ function folderRow(depth, name, key) {
 }
 
 function fileRow(depth, name, file) {
-  const quiet = !sectionOf(file.path);
+  const quiet = !sectionShowing(file.path);
   const row = treeRow(depth, `is-file${quiet ? " is-quiet" : ""}${file.status === "removed" ? " is-removed" : ""}`);
   row.dataset.path = file.path;
   row.title = file.path;
@@ -675,7 +841,7 @@ changeTree.addEventListener("click", (event) => {
   }
   const file = event.target.closest(".tree-row.is-file:not(.is-quiet)");
   if (!file) return;
-  const section = sectionOf(file.dataset.path);
+  const section = sectionShowing(file.dataset.path);
   if (section) list.scrollTop = section.offsetTop;
 });
 
@@ -711,5 +877,6 @@ tabs.addEventListener("click", async (event) => {
   await refresh();
 });
 
+applyShowing();
 new EventSource("api/events").addEventListener("message", refresh);
 await refresh();

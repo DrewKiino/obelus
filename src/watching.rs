@@ -403,6 +403,20 @@ impl Watching {
         })
     }
 
+    pub fn diff(&self, id: &str, file: &str) -> Result<String, PortError> {
+        let (folder, baseline) = {
+            let watches = locked(&self.inner.watches);
+            let watch = watches
+                .get(id)
+                .ok_or_else(|| PortError(format!("no watch has id {id}")))?;
+            (watch.record.folder.clone(), watch.record.baseline.clone())
+        };
+        let repo = self.inner.ports.repos.open(Path::new(&folder), &baseline);
+        let patch = repo.patch(file, diff_core::review::REVIEW_CONTEXT_LINES)?;
+        serde_json::to_string(&diff_core::review::file_diff(&patch))
+            .map_err(|error| PortError(error.to_string()))
+    }
+
     pub fn drawing(&self, id: &str, sequence: &str) -> Result<String, PortError> {
         let built = self.latest(id)?;
         let single = built

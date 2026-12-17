@@ -2,6 +2,7 @@ pub mod diff;
 pub mod draw;
 pub mod graph;
 pub mod ports;
+pub mod review;
 pub mod sequences;
 
 pub use draw::{Fonts, font_faces_css};

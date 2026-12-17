@@ -10,12 +10,24 @@
 <nav class="tabs"></nav>
 <div class="panels">
 <aside class="change-tree" aria-label="Change set"></aside>
+<div class="review">
+<div class="review-bar">
+  <div class="review-steps">
+    <button type="button" class="review-step" data-step="-1" aria-label="Previous file">↑</button>
+    <button type="button" class="review-step" data-step="1" aria-label="Next file">↓</button>
+  </div>
+  <div class="review-toggles">
+    <button type="button" class="review-toggle" data-show="diffs" aria-pressed="true" aria-label="Show diffs" title="Diffs"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2v6M2 5h6M8 12h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+    <button type="button" class="review-toggle" data-show="graphs" aria-pressed="true" aria-label="Show graphs" title="Graphs"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2v12M13 2v12M3 5h10M13 9H3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M10.5 3.5 13 5l-2.5 1.5M5.5 7.5 3 9l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+</div>
 <main class="files">
   <div class="files-empty">
     <div class="empty-title">No watches</div>
     <div class="empty-hint">Start one with obelus watch, or an agent starts one with start_watching.</div>
   </div>
 </main>
+</div>
 </div>
 <footer class="status-line"></footer>
 <script type="module" src="obelus.js"></script>
