@@ -51,6 +51,7 @@ obelus watch ~/code/my-app
 
 Open the page to see the watch. The page shows:
 
+- The history: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
 - The changed files, each with its diff. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
 - A sequence diagram for each changed entry function.
 - The component diagram, opened with the **Components** button.
@@ -67,10 +68,22 @@ A comparison says which changes a watch counts. It is the one input every comman
 | `unpushed` | Every commit not pushed yet, and the work not committed |
 | `rebase [<onto>]` | How your commits and uncommitted work differ from the commits you pushed before you rebased onto `<onto>` (`origin/HEAD` when left out) |
 | `range [<old-base>..<old-tip>] <new-base>[..<new-tip>]` | The commits after `<new-base>`, up to `<new-tip>` or the folder as it is now. With the old series, how they differ from it |
+| `branch [<a>] <b>` | What `<a>` (the folder as it is now when left out) has that `<b>` lacks, since the two split |
+| `commits <commit>... [uncommitted]` | What the commits change together, applied in order onto the parent of the oldest one. A commit that needs a commit left out is skipped |
 
-Every comparison is a range diff: a new series of commits, and an optional old series to compare it with. `<base>..<tip>` means the commits after `<base>`, up to and including `<tip>`, as in git. With no old series, the change is the new series' diff. With an old series, the change is the diff between the two series' diffs, the way `git range-diff` compares them, and the file panel shows two marks on each line: the first says how the line changed between the series, the second what the line does in its own diff.
+Every comparison except `commits` is a range diff: a new series of commits (`<base>..<tip>`, as in git), and an optional old series. With no old series, the change is the new series' diff. With an old series, it is the difference between the two series' diffs, as `git range-diff` shows it, and each line in the file panel has two marks: how the line changed between the series, then what it does in its own diff.
 
 Commit names such as `HEAD` and `@{upstream}` are looked up again on every redraw, so `uncommitted` follows each commit and `unpushed` follows each push.
+
+## Choosing the diff on the page
+
+| Do this in the history | The diff becomes |
+|---|---|
+| Choose **Diff Settings** > Only uncommitted or Only unpushed | `uncommitted` or `unpushed` |
+| Click a commit of the checked-out branch | That commit |
+| Cmd-click commits, or click one and Shift-click another to select the commits between | `commits`, for the commits of the checked-out branch you selected |
+| Cmd-click two branch names | `branch`: the second against the first |
+| Cmd-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch, or `rebase` when the branch is the upstream |
 
 ## Commands
 
@@ -94,7 +107,7 @@ With `--file`, `read` and `draw` keep only the sequences that pass through that 
 
 - `start_watching`: watch a folder with a comparison.
 - `read_graph`: read the changed functions and their calls as JSON.
-- `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstRebase` (with an optional `onto`) or `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`).
+- `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstRebase` (with an optional `onto`) `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`), `againstBranch` (with `b` and an optional `a`) or `commits` (with `ids` and an optional `uncommitted`).
 - `stop_watching`: stop a watch.
 
 To add it to Claude Code:
