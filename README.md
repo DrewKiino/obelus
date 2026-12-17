@@ -79,7 +79,7 @@ Commit names such as `HEAD` and `@{upstream}` are looked up again on every redra
 
 | Do this in the history | The diff becomes |
 |---|---|
-| Choose **Diff Settings** > Only uncommitted or Only unpushed | `uncommitted` or `unpushed` |
+| Choose **Diff Settings** > Only uncommitted, Only unpushed or Against rebase | `uncommitted`, `unpushed` or `rebase` |
 | Click a commit of the checked-out branch | That commit |
 | Cmd-click commits, or click one and Shift-click another to select the commits between | `commits`, for the commits of the checked-out branch you selected |
 | Cmd-click two branch names | `branch`: the second against the first |
