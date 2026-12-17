@@ -14,6 +14,7 @@ const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/obelus.css");
 const SCRIPT: &str = include_str!("../../page/obelus.js");
 const HISTORY_SCRIPT: &str = include_str!("../../page/history.js");
+const PANES_SCRIPT: &str = include_str!("../../page/panes.js");
 const ALLOWED_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
 const HISTORY_PAGE: usize = 200;
 
@@ -165,6 +166,12 @@ fn handle(page: &Page, stream: TcpStream) {
             "200 OK",
             "text/javascript; charset=utf-8",
             HISTORY_SCRIPT.as_bytes(),
+        ),
+        ("GET", "/panes.js") => respond(
+            stream,
+            "200 OK",
+            "text/javascript; charset=utf-8",
+            PANES_SCRIPT.as_bytes(),
         ),
         ("GET", "/fonts.css") => respond(
             stream,

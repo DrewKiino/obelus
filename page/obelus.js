@@ -1,4 +1,5 @@
 import { showHistory } from "./history.js";
+import { startPanes } from "./panes.js";
 
 async function api(path, options) {
   const response = await fetch(path, options);
@@ -20,7 +21,7 @@ const viewAnimationDuration = 240;
 const viewSettleDelay = 150;
 const wheelLineHeight = 16;
 
-const tabs = document.querySelector(".tabs");
+const branchList = document.querySelector(".branch-list");
 const list = document.querySelector(".files");
 const changeTree = document.querySelector(".change-tree");
 const changeCounts = document.querySelector(".change-counts");
@@ -264,28 +265,28 @@ function activeWatch() {
   return shown.watches.find((watch) => watch.id === shown.activeId) || null;
 }
 
-function renderTabs() {
-  tabs.replaceChildren(...shown.watches.map((watch) => {
-    const tab = document.createElement("div");
-    tab.className = "tab" + (watch.id === shown.activeId ? " is-active" : "");
-    tab.dataset.id = watch.id;
-    tab.title = watch.folder;
+function renderBranches() {
+  branchList.replaceChildren(...shown.watches.map((watch) => {
+    const row = document.createElement("div");
+    row.className = "branch-row" + (watch.id === shown.activeId ? " is-active" : "");
+    row.dataset.id = watch.id;
+    row.title = watch.folder;
     const names = document.createElement("div");
-    names.className = "tab-names";
+    names.className = "branch-names";
     const branch = document.createElement("span");
-    branch.className = "tab-branch";
+    branch.className = "branch-name";
     branch.textContent = tabTitle(watch);
     const folder = document.createElement("span");
-    folder.className = "tab-folder";
+    folder.className = "branch-folder";
     folder.textContent = folderName(watch.folder);
     names.append(branch, folder);
     const close = document.createElement("button");
     close.type = "button";
-    close.className = "tab-close";
+    close.className = "branch-close";
     close.setAttribute("aria-label", `Stop watching ${tabTitle(watch)}`);
     close.textContent = "×";
-    tab.append(names, close);
-    return tab;
+    row.append(names, close);
+    return row;
   }));
 }
 
@@ -317,8 +318,7 @@ const icons = {
   chevron: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`,
   minimize: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></svg>`
 };
-const componentsButton = reviewBar.querySelector(".review-components");
-const componentsSequence = "components";
+const changeMapSequence = "components";
 const sectionOfElement = new WeakMap();
 
 function fileNames(file) {
@@ -366,7 +366,6 @@ function chosenSequence(watchId, file, graphs) {
 }
 
 async function drawingOf(watchId, sequence) {
-  if (sequence === componentsSequence) return (await api(`api/components?${query({ id: watchId })}`)).text();
   return (await api(`api/drawing?${query({ id: watchId, sequence })}`)).text();
 }
 
@@ -702,11 +701,6 @@ function applyShowing() {
 }
 
 reviewBar.addEventListener("click", (event) => {
-  if (event.target.closest(".review-components")) {
-    if (shown.full?.components) closeFull();
-    else openComponents();
-    return;
-  }
   const choice = event.target.closest(".review-choice");
   if (choice) {
     if (choice.dataset.show === showingKind) return;
@@ -1111,11 +1105,11 @@ review.append(stage);
 
 async function showFullGraph(watch) {
   const full = shown.full;
-  const sequence = full.components ? componentsSequence : chosenSequence(full.watchId, full.file, full.graphs);
+  const sequence = chosenSequence(full.watchId, full.file, full.graphs);
   if (sequence === full.sequence && full.version === watch.version) return;
   const fresh = sequence !== full.sequence;
   full.sequence = sequence;
-  if (!full.components) renderGraphTabs(stageTabs, full.graphs, sequence);
+  renderGraphTabs(stageTabs, full.graphs, sequence);
   const svg = await drawingOf(watch.id, sequence);
   if (shown.full !== full || full.sequence !== sequence) return;
   if (fresh && stageCanvas.settleTimer) {
@@ -1133,8 +1127,6 @@ async function showFullGraph(watch) {
 function openStage(watch, full, names) {
   shown.full = full;
   stageNames.replaceChildren(...names);
-  stageTabs.hidden = full.components;
-  componentsButton.setAttribute("aria-pressed", String(full.components));
   stage.hidden = false;
   document.body.classList.add("is-expanded");
   showFullGraph(watch);
@@ -1144,17 +1136,7 @@ function openFull(path) {
   const watch = activeWatch();
   const section = shown.sections.get(path);
   if (!watch || !section) return;
-  openStage(watch, { watchId: watch.id, file: path, components: false, graphs: section.graphs, sequence: null, version: -1 }, fileNames(path));
-}
-
-function openComponents() {
-  const watch = activeWatch();
-  if (!watch) return;
-  closeFull();
-  const name = document.createElement("span");
-  name.className = "file-name";
-  name.textContent = "Components";
-  openStage(watch, { watchId: watch.id, file: "", components: true, graphs: [], sequence: null, version: -1 }, [name]);
+  openStage(watch, { watchId: watch.id, file: path, graphs: section.graphs, sequence: null, version: -1 }, fileNames(path));
 }
 
 function closeFull() {
@@ -1170,7 +1152,6 @@ function closeFull() {
   shown.full = null;
   stageCanvas.key = "";
   stage.hidden = true;
-  componentsButton.setAttribute("aria-pressed", "false");
   document.body.classList.remove("is-expanded");
   const section = shown.sections.get(file);
   if (section) showGraph(section, activeWatch());
@@ -1179,11 +1160,6 @@ function closeFull() {
 function refreshFull(watch) {
   const full = shown.full;
   if (!full) return;
-  if (full.components) {
-    if (watch?.id === full.watchId) showFullGraph(watch);
-    else closeFull();
-    return;
-  }
   const file = watch?.id === full.watchId ? watch.files.find((candidate) => candidate.path === full.file) : null;
   if (!file) {
     closeFull();
@@ -1194,6 +1170,41 @@ function refreshFull(watch) {
 }
 
 stageClose.addEventListener("click", closeFull);
+
+const changeMapCanvas = createCanvas(document.querySelector(".change-map"));
+const changeMap = { watchId: null, version: -1, placed: false };
+
+function placeChangeMap() {
+  if (!changeMapCanvas.key || changeMap.placed || !changeMapCanvas.viewport.clientWidth) return;
+  setView(changeMapCanvas, shown.views.get(changeMapCanvas.key) || widthFilledView(changeMapCanvas));
+  flushView(changeMapCanvas);
+  changeMap.placed = true;
+}
+
+async function showChangeMap(watch) {
+  if (!watch) {
+    changeMapCanvas.world.replaceChildren();
+    changeMapCanvas.key = "";
+    Object.assign(changeMap, { watchId: null, version: -1, placed: false });
+    return;
+  }
+  if (watch.id === changeMap.watchId && watch.version === changeMap.version) return;
+  const fresh = watch.id !== changeMap.watchId;
+  Object.assign(changeMap, { watchId: watch.id, version: watch.version });
+  const svg = await (await api(`api/components?${query({ id: watch.id })}`)).text();
+  if (changeMap.watchId !== watch.id) return;
+  if (fresh && changeMapCanvas.settleTimer) {
+    clearTimeout(changeMapCanvas.settleTimer);
+    settleView(changeMapCanvas);
+  }
+  changeMapCanvas.world.innerHTML = svg;
+  if (!fresh) return;
+  changeMapCanvas.key = viewKey(watch.id, "", changeMapSequence);
+  changeMap.placed = false;
+  placeChangeMap();
+}
+
+new ResizeObserver(placeChangeMap).observe(changeMapCanvas.viewport);
 
 stageTabs.addEventListener("click", (event) => {
   const tab = event.target.closest(".graph-tab");
@@ -1773,28 +1784,36 @@ async function refresh() {
   if (!ids.has(shown.activeId)) shown.activeId = watches[0]?.id ?? null;
   const active = activeWatch();
   document.body.classList.toggle("is-empty", !active);
-  renderTabs();
+  renderBranches();
   renderStatus(active);
   showHistory(active).catch(() => {});
+  showChangeMap(active).catch(() => {});
   refreshFull(active);
   await drawFiles(active, ticket);
   if (ticket !== shown.ticket) return;
   renderTree(active);
 }
 
-tabs.addEventListener("click", async (event) => {
-  const tab = event.target.closest(".tab");
-  if (!tab) return;
-  if (event.target.closest(".tab-close")) {
-    await api(`api/stop?${query({ id: tab.dataset.id })}`, { method: "POST" });
+branchList.addEventListener("click", async (event) => {
+  const row = event.target.closest(".branch-row");
+  if (!row) return;
+  if (event.target.closest(".branch-close")) {
+    await api(`api/stop?${query({ id: row.dataset.id })}`, { method: "POST" });
     return;
   }
-  shown.activeId = tab.dataset.id;
+  shown.activeId = row.dataset.id;
   await refresh();
 });
 
 applyShowing();
 const savedSettings = await (await api("api/settings")).json();
+startPanes(savedSettings.pane_layout, {
+  save: (layout) => api(`api/settings?${query({ key: "pane_layout", value: layout })}`, { method: "POST" }).catch(() => {}),
+  shown: (panel) => {
+    if (panel === "map") placeChangeMap();
+    if (panel === "diffs") scheduleMinimap();
+  }
+});
 if (fileSorts[savedSettings.file_sort]) shown.sort = savedSettings.file_sort;
 renderSort();
 new EventSource("api/events").addEventListener("message", refresh);

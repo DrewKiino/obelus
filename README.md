@@ -49,12 +49,15 @@ Watch a checkout:
 obelus watch ~/code/my-app
 ```
 
-Open the page to see the watch. The page shows:
+Open the page to see the watch. The page has five panes, from left to right:
 
-- The history: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
-- The changed files, each with its diff. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
-- A sequence diagram for each changed entry function.
-- The component diagram, opened with the **Components** button.
+- **Branches**: every watch. Click one to show it.
+- **History**: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
+- **Files**: the changed files as a tree.
+- **Diffs**: each changed file with its diff, or its sequence diagrams. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
+- **Change map**: the component diagram. Each folder is a frame inside its parent folder's frame.
+
+Each pane has a tab above it. Drag a tab to the left or right edge of a pane to put it beside that pane. Drag a tab onto another pane's tabs, or onto the middle of that pane, to group the two in one pane, then click a tab to choose which one shows. Obelus keeps the layout in its settings.
 
 The page updates by itself when you edit, commit or push.
 

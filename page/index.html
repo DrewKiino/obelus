@@ -7,9 +7,11 @@
 <link rel="stylesheet" href="obelus.css">
 </head>
 <body>
-<nav class="tabs"></nav>
 <div class="panels">
-<aside class="history" aria-label="History">
+<section class="panel branches" data-panel="branches" data-title="Branches" aria-label="Branches">
+  <div class="branch-list"></div>
+</section>
+<aside class="panel history" data-panel="history" data-title="History" aria-label="History">
   <div class="history-bar">
     <div class="diff-settings">
       <button type="button" class="diff-settings-button" aria-haspopup="menu" aria-expanded="false">Diff Settings<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -22,7 +24,7 @@
   <div class="history-problem" hidden></div>
   <div class="history-list"><div class="history-spacer"></div></div>
 </aside>
-<aside class="change-set" aria-label="Change set">
+<aside class="panel change-set" data-panel="files" data-title="Files" aria-label="Files">
   <div class="change-totals">
     <input class="tree-search" type="search" placeholder="Search files" aria-label="Search file names" spellcheck="false" autocomplete="off">
     <button type="button" class="tree-sort" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/></svg><span class="tree-sort-name"></span></button>
@@ -30,7 +32,7 @@
   </div>
   <div class="change-tree"></div>
 </aside>
-<div class="review">
+<div class="panel review" data-panel="diffs" data-title="Diffs" aria-label="Diffs">
 <div class="review-bar">
   <div class="review-history">
     <button type="button" class="review-history-step" data-history="back" aria-label="Back" title="Back (⌘←)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
@@ -48,7 +50,6 @@
     <button type="button" class="review-choice" data-show="diffs" aria-pressed="true" aria-label="Diffs" title="Diffs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/></svg></button>
     <button type="button" class="review-choice" data-show="graphs" aria-pressed="false" aria-label="Graphs" title="Graphs"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg></button>
   </div>
-  <button type="button" class="review-components" aria-pressed="false" aria-label="Components" title="Components"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg></button>
 </div>
 <div class="review-body">
 <main class="files">
@@ -63,6 +64,7 @@
 </div>
 </div>
 </div>
+<section class="panel change-map" data-panel="map" data-title="Change map" aria-label="Change map"></section>
 </div>
 <footer class="status-line"></footer>
 <script type="module" src="obelus.js"></script>
