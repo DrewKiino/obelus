@@ -604,7 +604,7 @@ async function drawFiles(watch, ticket) {
     const notRead = watch.notRead.find((entry) => entry.path === file.path);
     section.note.textContent = notRead ? `Calls not read: ${notRead.reason}` : "";
     list.append(section.element);
-    loadDiff(section, watch);
+    if (section.near || find.query) loadDiff(section, watch);
   }
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
@@ -862,6 +862,8 @@ function runFind() {
   find.matches = [];
   find.foundLines = new Map();
   if (query) {
+    const watch = activeWatch();
+    for (const section of sectionsInOrder()) loadDiff(section, watch);
     for (const section of sectionsInOrder()) {
       const diff = section.diff;
       if (!diff || diff.binary) continue;
