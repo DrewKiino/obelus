@@ -42,12 +42,12 @@ impl Swift {
                 return Ok(());
             }
             if holds_xcode_project(&at) {
-                return Err(PortError(format!(
-                    "{path} is in an Xcode project, and Obelisk reads Swift calls only in a Swift package for now"
-                )));
+                return Err(PortError(
+                    "the file is in an Xcode project, and obelus reads Swift calls only in a Swift package for now".into(),
+                ));
             }
         }
-        Err(PortError(format!("{path} is in no Swift package")))
+        Err(PortError("the file is in no Swift package".into()))
     }
 
     fn reads_stored_property(&self, target: &Function) -> bool {

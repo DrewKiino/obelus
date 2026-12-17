@@ -19,6 +19,8 @@ pub struct ChangedFile {
     pub removed: usize,
     #[serde(default)]
     pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_read: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

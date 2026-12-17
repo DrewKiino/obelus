@@ -19,6 +19,7 @@ struct Reading<'a> {
     moved: IndexSet<(String, u32)>,
     touched: IndexMap<(String, u32), Touched>,
     calls: IndexMap<(String, u32), Vec<Call>>,
+    not_read: IndexMap<String, String>,
 }
 
 fn language_of(languages: &[Box<dyn Language>], path: &str) -> Option<usize> {
@@ -83,7 +84,7 @@ fn slug(text: &str) -> String {
 }
 
 impl Reading<'_> {
-    fn read_touched(&mut self) -> Result<(), PortError> {
+    fn read_touched(&mut self) {
         let paths: Vec<String> = self.changes.keys().cloned().collect();
         for path in paths {
             let change = &self.changes[&path];
@@ -93,7 +94,13 @@ impl Reading<'_> {
             let Some(language) = language_of(self.languages, &path) else {
                 continue;
             };
-            let functions = self.languages[language].functions(&path)?;
+            let functions = match self.languages[language].functions(&path) {
+                Ok(functions) => functions,
+                Err(refusal) => {
+                    self.not_read.insert(path, refusal.0);
+                    continue;
+                }
+            };
             let change = &self.changes[&path];
             for function in functions {
                 if !change.touches(function.first_line, function.last_line) {
@@ -116,24 +123,36 @@ impl Reading<'_> {
                 );
             }
         }
-        Ok(())
     }
 
-    fn read_calls(&mut self) -> Result<(), PortError> {
+    fn read_calls(&mut self) {
         let keys: Vec<(String, u32)> = self.touched.keys().cloned().collect();
         for key in keys {
             let touched = &self.touched[&key];
             let language = touched.language;
             let function = touched.function.clone();
-            let mut calls: Vec<Call> = self.languages[language]
-                .calls(&function)?
-                .into_iter()
-                .filter(|call| !call.target.path.starts_with('/'))
-                .collect();
-            calls.sort_by_key(|call| (call.line, call.column));
-            self.calls.insert(key, calls);
+            if self.not_read.contains_key(&function.path) {
+                continue;
+            }
+            match self.languages[language].calls(&function) {
+                Ok(found) => {
+                    let mut calls: Vec<Call> = found
+                        .into_iter()
+                        .filter(|call| !call.target.path.starts_with('/'))
+                        .collect();
+                    calls.sort_by_key(|call| (call.line, call.column));
+                    self.calls.insert(key, calls);
+                }
+                Err(refusal) => {
+                    self.not_read.insert(function.path.clone(), refusal.0);
+                }
+            }
         }
-        Ok(())
+        let not_read = &self.not_read;
+        self.touched
+            .retain(|(path, _), _| !not_read.contains_key(path));
+        self.calls
+            .retain(|(path, _), _| !not_read.contains_key(path));
     }
 
     fn call_status(&self, caller: &Function, call: &Call) -> Status {
@@ -302,7 +321,7 @@ pub fn build(
         .into_iter()
         .map(|change| (change.path.clone(), change))
         .collect();
-    let files = changes
+    let files: Vec<ChangedFile> = changes
         .values()
         .map(|change| ChangedFile {
             path: change.path.clone(),
@@ -311,6 +330,7 @@ pub fn build(
             removed: change.removed.len(),
             language: language_of(languages, &change.path)
                 .map(|index| languages[index].name().to_string()),
+            not_read: None,
         })
         .collect();
     let mut moved = IndexSet::new();
@@ -323,9 +343,17 @@ pub fn build(
         moved,
         touched: IndexMap::new(),
         calls: IndexMap::new(),
+        not_read: IndexMap::new(),
     };
-    reading.read_touched()?;
-    reading.read_calls()?;
+    reading.read_touched();
+    reading.read_calls();
+    let files: Vec<ChangedFile> = files
+        .into_iter()
+        .map(|file| ChangedFile {
+            not_read: reading.not_read.get(&file.path).cloned(),
+            ..file
+        })
+        .collect();
     let called: IndexSet<(String, u32)> = reading
         .calls
         .iter()

@@ -20,6 +20,26 @@ struct Built {
     sequences: Sequences,
     json: String,
     drawn_files: Vec<String>,
+    not_read: Vec<NotRead>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct NotRead {
+    pub path: String,
+    pub reason: String,
+}
+
+fn not_read(sequences: &Sequences) -> Vec<NotRead> {
+    sequences
+        .files
+        .iter()
+        .filter_map(|file| {
+            file.not_read.as_ref().map(|reason| NotRead {
+                path: file.path.clone(),
+                reason: reason.clone(),
+            })
+        })
+        .collect()
 }
 
 fn drawn_files(sequences: &Sequences) -> Vec<String> {
@@ -89,6 +109,7 @@ pub struct Shown {
     pub version: u64,
     pub drawn: bool,
     pub files: Vec<String>,
+    pub not_read: Vec<NotRead>,
 }
 
 pub struct Ports {
@@ -122,6 +143,7 @@ fn build(
     let json = serde_json::to_string_pretty(&sequences).map_err(|error| error.to_string())?;
     Ok(Arc::new(Built {
         drawn_files: drawn_files(&sequences),
+        not_read: not_read(&sequences),
         json,
         sequences,
     }))
@@ -205,7 +227,7 @@ impl Watching {
                 Liveness::Gone { .. } => self.inner.ports.store.remove(&record.id)?,
                 Liveness::Live { .. } => {
                     if let Err(error) = self.begin(record.clone(), repo) {
-                        eprintln!("obelisk: watch {} could not restart: {error}", record.id);
+                        eprintln!("obelus: watch {} could not restart: {error}", record.id);
                     }
                 }
             }
@@ -374,8 +396,13 @@ impl Watching {
                     version: state.built,
                     drawn: matches!(latest, Some(Ok(_))),
                     files: latest
-                        .and_then(Result::ok)
+                        .as_ref()
+                        .and_then(|outcome| outcome.as_ref().ok())
                         .map(|built| built.drawn_files.clone())
+                        .unwrap_or_default(),
+                    not_read: latest
+                        .and_then(Result::ok)
+                        .map(|built| built.not_read.clone())
                         .unwrap_or_default(),
                 }
             })

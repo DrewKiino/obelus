@@ -36,6 +36,7 @@ body.is-empty .files-empty { display: flex; }
 .file-header { position: sticky; top: 0; z-index: 2; box-sizing: border-box; height: var(--file-header-height); display: flex; align-items: center; gap: 8px; padding: 0 var(--strip-inset) 0 14px; background: var(--chrome); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; }
 .file-name { font-weight: 600; }
 .file-folder { color: var(--subtle); font-size: 11px; }
+.file-not-read { margin: 0; padding: 10px 14px; color: var(--subtle); -webkit-user-select: text; user-select: text; }
 .canvas-viewport { position: relative; overflow: clip; }
 .canvas-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .canvas-world.is-layered { will-change: transform; }

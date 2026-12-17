@@ -77,6 +77,6 @@ fn login_path() -> Result<String, String> {
 pub fn adopt() {
     match login_path() {
         Ok(path) => unsafe { std::env::set_var("PATH", path) },
-        Err(problem) => eprintln!("obelisk: language servers keep the app's PATH: {problem}"),
+        Err(problem) => eprintln!("obelus: language servers keep the app's PATH: {problem}"),
     }
 }

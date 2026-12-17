@@ -24,7 +24,7 @@ const list = document.querySelector(".files");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, spaceHeld: false, gesture: null, hovered: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), views: new Map(), scrolls: new Map(), ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), scrolls: new Map(), ticket: 0 };
 
 function cssPixels(name) {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
@@ -369,9 +369,7 @@ function renderStatus(watch) {
   statusLine.replaceChildren(where, state);
 }
 
-function createSection(watch, file) {
-  const element = document.createElement("section");
-  element.className = "file-section";
+function fileHeader(file) {
   const header = document.createElement("header");
   header.className = "file-header";
   header.title = file;
@@ -386,8 +384,30 @@ function createSection(watch, file) {
     folder.textContent = file.slice(0, slash);
     header.append(folder);
   }
-  element.append(header);
+  return header;
+}
+
+function createSection(watch, file) {
+  const element = document.createElement("section");
+  element.className = "file-section";
+  element.append(fileHeader(file));
   return { element, canvas: createCanvas(element, viewKey(watch.id, file)) };
+}
+
+function notReadSection({ path, reason }) {
+  const element = document.createElement("section");
+  element.className = "file-section is-not-read";
+  const note = document.createElement("p");
+  note.className = "file-not-read";
+  note.textContent = `Calls not read: ${reason}`;
+  element.append(fileHeader(path), note);
+  return element;
+}
+
+function placeNotRead(watch) {
+  for (const element of shown.notRead) element.remove();
+  shown.notRead = (watch?.notRead ?? []).map(notReadSection);
+  list.append(...shown.notRead);
 }
 
 function dropSections() {
@@ -411,6 +431,7 @@ async function drawFiles(watch, ticket) {
   if (shown.listedId !== (watch?.id ?? null)) {
     if (shown.listedId) shown.scrolls.set(shown.listedId, list.scrollTop);
     dropSections();
+    placeNotRead(null);
     shown.listedId = watch?.id ?? null;
   }
   if (!watch) return;
@@ -439,6 +460,7 @@ async function drawFiles(watch, ticket) {
       section.canvas.version = watch.version;
     }
   }
+  placeNotRead(watch);
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
 }
 
