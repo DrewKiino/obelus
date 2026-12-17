@@ -227,7 +227,8 @@ fn handle(page: &Page, stream: TcpStream) {
             let Some(id) = request.parameter("id") else {
                 return refuse(stream, "400 Bad Request", "id is required");
             };
-            match page.watching.change_map(id) {
+            let changed_only = request.parameter("boxes") == Some(settings::CHANGED_BOXES);
+            match page.watching.change_map(id, changed_only) {
                 Ok(svg) => respond(stream, "200 OK", "image/svg+xml", svg.as_bytes()),
                 Err(error) => refuse(stream, "409 Conflict", &error.0),
             }

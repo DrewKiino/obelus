@@ -40,8 +40,8 @@
     <button type="button" class="review-history-step" data-history="forward" aria-label="Forward" title="Forward (⌘→)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
   </div>
   <div class="review-steps">
-    <button type="button" class="review-step" data-step="-1" aria-label="Previous file" title="Previous file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
-    <button type="button" class="review-step" data-step="1" aria-label="Next file" title="Next file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button type="button" class="review-step" data-step="-1" aria-label="Previous file" title="Previous file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+    <button type="button" class="review-step" data-step="1" aria-label="Next file" title="Next file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></button>
   </div>
   <div class="review-find">
     <input class="find-field" type="search" placeholder="Find in diffs" aria-label="Find in diffs" spellcheck="false" autocomplete="off">
@@ -61,7 +61,12 @@
 </div>
 </div>
 </div>
-<section class="panel change-map" data-panel="map" data-title="Map" aria-label="Map"></section>
+<section class="panel change-map" data-panel="map" data-title="Map" aria-label="Map">
+  <div class="map-bar">
+    <button type="button" class="map-boxes" data-boxes="all" aria-pressed="true" aria-label="All" title="All"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+    <button type="button" class="map-boxes" data-boxes="changed" aria-pressed="false" aria-label="Changed only" title="Changed only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/></svg></button>
+  </div>
+</section>
 </div>
 <footer class="status-line"></footer>
 <script type="module" src="obelus.js"></script>

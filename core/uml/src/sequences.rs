@@ -29,6 +29,31 @@ pub struct Components {
     pub uses: Vec<Uses>,
 }
 
+impl Components {
+    pub fn changed_only(&self) -> Components {
+        let kept: std::collections::HashSet<&str> = self
+            .boxes
+            .iter()
+            .filter(|component| component.status.is_change())
+            .map(|component| component.folder.as_str())
+            .collect();
+        Components {
+            boxes: self
+                .boxes
+                .iter()
+                .filter(|component| kept.contains(component.folder.as_str()))
+                .cloned()
+                .collect(),
+            uses: self
+                .uses
+                .iter()
+                .filter(|uses| kept.contains(uses.from.as_str()) && kept.contains(uses.to.as_str()))
+                .cloned()
+                .collect(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Component {
     pub folder: String,
@@ -91,6 +116,15 @@ pub enum Status {
     #[default]
     Same,
     External,
+}
+
+impl Status {
+    pub fn is_change(self) -> bool {
+        matches!(
+            self,
+            Status::New | Status::Changed | Status::Moved | Status::Removed
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

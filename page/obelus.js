@@ -1,4 +1,4 @@
-import { showHistory } from "./history.js";
+import { showHistory, whenBranchTapped } from "./history.js";
 import { startPanes } from "./panes.js";
 
 async function api(path, options) {
@@ -241,6 +241,7 @@ window.addEventListener("mousemove", (event) => {
 
 window.addEventListener("mouseup", () => {
   if (!pointer.pan) return;
+  pointer.pan.canvas.justPanned = pointer.pan.moved;
   pointer.pan = null;
   renderCursor();
 });
@@ -338,7 +339,7 @@ function fileHeader(file) {
 }
 
 async function changeMapOf(watchId) {
-  return (await api(`api/change_map?${query({ id: watchId })}`)).text();
+  return (await api(`api/change_map?${query({ id: watchId, boxes: changeMap.boxes })}`)).text();
 }
 
 function createSection(watchId, file) {
@@ -993,7 +994,23 @@ list.addEventListener("click", (event) => {
 });
 
 const changeMapCanvas = createCanvas(document.querySelector(".change-map"));
-const changeMap = { watchId: null, version: -1, placed: false };
+const changeMap = { watchId: null, version: -1, placed: false, focused: null, boxes: "all" };
+const mapBoxButtons = [...document.querySelectorAll(".map-boxes")];
+
+function renderMapBoxes() {
+  for (const button of mapBoxButtons) button.setAttribute("aria-pressed", String(button.dataset.boxes === changeMap.boxes));
+}
+
+for (const button of mapBoxButtons) {
+  button.addEventListener("click", () => {
+    if (button.dataset.boxes === changeMap.boxes) return;
+    changeMap.boxes = button.dataset.boxes;
+    renderMapBoxes();
+    api(`api/settings?${query({ key: "map_boxes", value: changeMap.boxes })}`, { method: "POST" }).catch(() => {});
+    changeMap.version = -1;
+    showChangeMap(activeWatch()).catch(() => {});
+  });
+}
 
 function placeChangeMap() {
   if (!changeMapCanvas.key || changeMap.placed || !changeMapCanvas.viewport.clientWidth) return;
@@ -1006,7 +1023,7 @@ async function showChangeMap(watch) {
   if (!watch) {
     changeMapCanvas.world.replaceChildren();
     changeMapCanvas.key = "";
-    Object.assign(changeMap, { watchId: null, version: -1, placed: false });
+    Object.assign(changeMap, { watchId: null, version: -1, placed: false, focused: null });
     return;
   }
   if (watch.id === changeMap.watchId && watch.mapped === changeMap.version) return;
@@ -1019,6 +1036,7 @@ async function showChangeMap(watch) {
     settleView(changeMapCanvas);
   }
   changeMapCanvas.world.innerHTML = svg;
+  focusMap(fresh ? null : changeMap.focused);
   if (!fresh) return;
   changeMapCanvas.key = viewKey(watch.id, "", "change-map");
   changeMap.placed = false;
@@ -1026,6 +1044,30 @@ async function showChangeMap(watch) {
 }
 
 new ResizeObserver(placeChangeMap).observe(changeMapCanvas.viewport);
+
+function focusMap(folder) {
+  const drawing = changeMapCanvas.world.querySelector("svg");
+  const boxes = drawing ? [...drawing.querySelectorAll(".bx")] : [];
+  const focused = boxes.some((box) => box.dataset.folder === folder) ? folder : null;
+  changeMap.focused = focused;
+  if (!drawing) return;
+  const neighbours = new Set([focused]);
+  for (const edge of drawing.querySelectorAll(".sm")) {
+    const touches = focused !== null && (edge.dataset.from === focused || edge.dataset.to === focused);
+    edge.classList.toggle("is-lit", touches);
+    if (touches) neighbours.add(edge.dataset.from).add(edge.dataset.to);
+  }
+  for (const box of boxes) box.classList.toggle("is-lit", focused !== null && neighbours.has(box.dataset.folder));
+  drawing.classList.toggle("is-focused", focused !== null);
+}
+
+document.addEventListener("click", (event) => {
+  const panned = changeMapCanvas.justPanned;
+  changeMapCanvas.justPanned = false;
+  if (panned) return;
+  const folder = event.target.closest(".change-map .bx")?.dataset.folder ?? null;
+  focusMap(folder === changeMap.focused ? null : folder);
+});
 
 
 function treeOf(changed) {
@@ -1054,7 +1096,7 @@ function compacted(name, folder) {
 function treeRow(depth, className) {
   const row = document.createElement("div");
   row.className = `tree-row ${className}`;
-  row.style.paddingLeft = `calc(${depth} * var(--tree-indent) + 8px)`;
+  row.style.paddingLeft = `calc(${depth} * var(--tree-indent) + 5px)`;
   return row;
 }
 
@@ -1593,6 +1635,14 @@ branchList.addEventListener("click", async (event) => {
   await refresh();
 });
 
+whenBranchTapped((branch) => {
+  const watch = shown.watches.find((candidate) => candidate.branch === branch);
+  if (!watch || watch.id === shown.activeId) return false;
+  shown.activeId = watch.id;
+  refresh();
+  return true;
+});
+
 scheduleMinimap();
 const savedSettings = await (await api("api/settings")).json();
 startPanes(savedSettings.pane_layout, {
@@ -1604,5 +1654,7 @@ startPanes(savedSettings.pane_layout, {
 });
 if (fileSorts[savedSettings.file_sort]) shown.sort = savedSettings.file_sort;
 renderSort();
+if (mapBoxButtons.some((button) => button.dataset.boxes === savedSettings.map_boxes)) changeMap.boxes = savedSettings.map_boxes;
+renderMapBoxes();
 new EventSource("api/events").addEventListener("message", refresh);
 await refresh();

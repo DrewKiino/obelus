@@ -52,7 +52,7 @@ Open the page to see the watch. The page has five views, from left to right:
 - **History**: every branch's commits, newest first, with the commits the diff covers marked. Use it to choose the diff, as described in [Choosing the diff on the page](#choosing-the-diff-on-the-page).
 - **Files**: the changed files as a tree.
 - **Diffs**: each changed file with its diff. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it.
-- **Map**: the change map. Each folder is a frame inside its parent folder's frame.
+- **Map**: the change map. Each folder is a frame inside its parent folder's frame. The buttons at the top show all the boxes, or only the boxes with changes. Click a box to show only it, the boxes it connects to and the lines between them. Click the box again, or click anywhere else, to show everything.
 
 The views sit in at most four panes, so at least two views share a pane. Diffs and Map share one at the start. Each view has a tab at the top of its pane. Click a tab to choose which view a shared pane shows. Drag a tab onto another pane's tabs, or onto the middle of that pane, to move the view into that pane. Drag a tab to the left or right edge of a pane to give the view its own pane beside it, when there are fewer than four. A pane that holds Diffs or Map fills the rest of the page, every other pane is 15%, and an empty 52-pixel column sits on the left. Obelus keeps the layout in its settings.
 
@@ -80,8 +80,9 @@ Commit names such as `HEAD` and `@{upstream}` are looked up again on every redra
 | Do this in the history | The diff becomes |
 |---|---|
 | Choose **Diff Settings** > Only uncommitted, Only unpushed or Against default | `uncommitted`, `unpushed` or `default` |
-| Click a commit of the checked-out branch | That commit |
+| Click a commit of the checked-out branch | That commit. Click it again to go back to the diff you had before |
 | Cmd-click commits, or click one and Shift-click another to select the commits between | `commits`, for the commits of the checked-out branch you selected |
+| Click the name of a branch that another watch has checked out | No change to the diff. The page shows that watch |
 | Cmd-click two branch names | `branch`: the second against the first |
 | Cmd-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch |
 

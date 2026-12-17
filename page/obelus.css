@@ -16,7 +16,7 @@
   --changed: #826420;
   --removed: #d2291f;
   --tree-row-height: 24px;
-  --tree-indent: 14px;
+  --tree-indent: 10px;
   --review-bar-height: 36px;
   --added-row: #edf7f0;
   --removed-row: #fcefee;
@@ -47,7 +47,7 @@ button { font: inherit; color: inherit; }
 .pane:last-of-type { border-right: none; }
 .pane-tabs { flex: none; box-sizing: border-box; height: var(--pane-tabs-height); display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; overflow-x: auto; scrollbar-width: none; background: var(--chrome); border-bottom: 1px solid var(--border); }
 .pane-tabs::-webkit-scrollbar { display: none; }
-.pane-tab { flex: none; box-sizing: border-box; height: var(--pane-tab-height); padding: 0 12px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; color: var(--subtle); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: grab; }
+.pane-tab { flex: none; box-sizing: border-box; height: var(--pane-tab-height); padding: 0 12px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; color: var(--subtle); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: default; }
 .pane-tab:hover { background: rgba(0, 0, 0, 0.04); color: var(--text); }
 .pane-tab.is-active { height: calc(var(--pane-tab-height) + 1px); margin-bottom: -1px; background: var(--canvas); border-color: var(--border); color: var(--text); font-weight: 600; }
 .pane-body { flex: 1 1 0; min-height: 0; display: flex; }
@@ -69,6 +69,13 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .branch-close:hover { background: rgba(0, 0, 0, 0.08); color: var(--text); }
 .change-map { min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
 .change-map .canvas-viewport { flex: 1 1 0; min-height: 0; }
+.map-bar { flex: none; box-sizing: border-box; height: var(--review-bar-height); display: flex; align-items: center; gap: 4px; padding: 0 var(--strip-inset); background: var(--chrome); border-bottom: 1px solid var(--border); }
+.map-boxes { width: 28px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtle); }
+.map-boxes:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
+.map-boxes[aria-pressed="true"] { background: var(--raised); border-color: var(--border); color: var(--text); }
+.map-boxes svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.change-map .sm, .change-map .bx { transition: opacity 0.15s; }
+.change-map svg.is-focused .sm:not(.is-lit), .change-map svg.is-focused .bx:not(.is-lit) { opacity: 0.1; }
 .history { box-sizing: border-box; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
 .history-bar { flex: none; box-sizing: border-box; height: var(--review-bar-height); display: flex; align-items: center; padding: 0 var(--strip-inset); background: var(--chrome); border-bottom: 1px solid var(--border); }
 .diff-settings { position: relative; }
@@ -102,11 +109,11 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .history-node.is-head { fill: var(--accent); stroke: var(--accent); }
 .history-node.is-work { stroke-dasharray: 2 2; }
 .history-line { min-width: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; }
-.history-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.history-subject { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .history-row.is-work .history-subject { font-weight: 600; }
 .history-meta { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--subtle); font-size: 11px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--text); }
-.history-ref { flex: none; font-size: 10.5px; font-weight: 500; line-height: 15px; padding: 0 6px; border: 1px solid rgba(0, 0, 0, 0.16); border-radius: 999px; background: var(--raised); cursor: pointer; }
+.history-ref { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; font-weight: 500; line-height: 15px; padding: 0 6px; border: 1px solid rgba(0, 0, 0, 0.16); border-radius: 999px; background: var(--raised); cursor: pointer; }
 .history-ref.is-remote { color: var(--subtle); }
 .history-ref.is-tag { border-style: dashed; }
 .history-ref.is-checked-out { border-color: var(--accent); color: var(--accent); }
@@ -124,17 +131,17 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .tree-sort-name:empty { display: none; }
 .tree-row.is-empty { color: var(--subtle); }
 .change-tree { flex: 1 1 0; min-height: 0; overflow: auto; padding: 6px 0; }
-.tree-row { box-sizing: border-box; height: var(--tree-row-height); display: flex; align-items: center; gap: 6px; padding-right: 10px; white-space: nowrap; }
+.tree-row { box-sizing: border-box; height: var(--tree-row-height); display: flex; align-items: center; gap: 5px; padding-right: 8px; white-space: nowrap; }
 .tree-row.is-folder, .tree-row.is-file:not(.is-quiet) { cursor: pointer; }
 .tree-row.is-folder:hover, .tree-row.is-file:not(.is-quiet):hover { background: rgba(0, 0, 0, 0.05); }
 .tree-row.is-quiet { color: var(--subtle); opacity: 0.6; }
-.tree-fold { flex: none; width: 12px; color: var(--subtle); text-align: center; }
+.tree-fold { flex: none; width: 10px; color: var(--subtle); text-align: center; }
 .tree-name.new { color: var(--new); }
 .tree-name.changed { color: var(--changed); }
 .tree-name.removed { color: var(--removed); }
 .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tree-row.is-removed .tree-name { text-decoration: line-through; }
-.tree-counts { flex: none; margin-left: auto; display: flex; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.tree-counts { flex: none; margin-left: auto; display: flex; gap: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .tree-added { color: var(--new); }
 .tree-removed { color: var(--removed); }
 .review { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }

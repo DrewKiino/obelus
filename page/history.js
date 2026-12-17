@@ -3,7 +3,7 @@ const pageSize = 200;
 const overscanRows = 8;
 const laneStart = 10;
 const laneGap = 10;
-const textGap = 8;
+const textGap = 5;
 const nodeY = rowHeight / 2;
 const nodeRadius = 4;
 const headRadius = 5;
@@ -36,8 +36,18 @@ const state = {
   marks: { newer: new Set(), older: new Set(), skipped: new Set(), uncommitted: false },
   selection: { ids: new Set(), uncommitted: false, anchor: null },
   pickedBranch: null,
+  beforeChosen: new Map(),
+  switchBranch: () => false,
   drawQueued: false,
 };
+
+export function whenBranchTapped(switchBranch) {
+  state.switchBranch = switchBranch;
+}
+
+function localName(chip) {
+  return chip.classList.contains("is-remote") ? withoutRemoteName(chip.dataset.name) : chip.dataset.name;
+}
 
 const laneX = (column) => laneStart + column * laneGap;
 const textAfter = (column) => laneX(column) + textGap + laneGap / 2;
@@ -135,9 +145,17 @@ function markOf(id) {
 function refChip(ref) {
   const chip = span(`history-ref is-${ref.kind}`, ref.name);
   chip.dataset.name = ref.name;
+  chip.title = ref.name;
   if (ref.kind === "branch" && ref.name === state.branch) chip.classList.add("is-checked-out");
   if (ref.name === state.pickedBranch) chip.classList.add("is-picked");
   return chip;
+}
+
+const withoutRemoteName = (name) => name.slice(name.indexOf("/") + 1);
+
+function withoutTrackedRemotes(refs) {
+  const locals = new Set(refs.filter((ref) => ref.kind === "branch").map((ref) => ref.name));
+  return refs.filter((ref) => ref.kind !== "remote" || !locals.has(withoutRemoteName(ref.name)));
 }
 
 function headColumnAbove() {
@@ -176,7 +194,8 @@ function uncommittedRow() {
   const lanes = lanesOf({ column: headColumn, radius: nodeRadius, className: "history-node is-work", edgeClass: "history-edge is-work" }, edges);
   const pickedAlone = state.selection.uncommitted && state.selection.ids.size === 0;
   const classes = ["is-work", "is-on-head", state.marks.uncommitted ? "is-newer" : null, state.marks.skipped.has("uncommitted") ? "is-skipped" : null, pickedAlone ? "is-picked" : null];
-  const row = rowElement(uncommittedIndex, classes, lanes, [span("history-subject", "Uncommitted changes")], [state.branch ? `on ${state.branch}` : "detached HEAD"], headColumn);
+  const line = state.branch ? [refChip({ kind: "branch", name: state.branch })] : [span("history-subject", "detached HEAD")];
+  const row = rowElement(uncommittedIndex, classes, lanes, line, ["Uncommitted changes"], headColumn);
   row.dataset.uncommitted = "true";
   return row;
 }
@@ -186,7 +205,7 @@ function commitRow(listIndex, commit) {
   const isMerge = commit.parents.length > 1;
   const className = ["history-node", isHead ? "is-head" : null, isMerge ? "is-merge" : null].filter(Boolean).join(" ");
   const lanes = lanesOf({ column: commit.graph.column, radius: isHead ? headRadius : nodeRadius, className }, commit.graph.edges);
-  const line = [...commit.refs.map(refChip), span("history-subject", commit.subject)];
+  const line = [...withoutTrackedRemotes(commit.refs).map(refChip), span("history-subject", commit.subject)];
   const meta = [span("history-sha", commit.id.slice(0, shortShaLength)), `${commit.author} · ${ago(commit.time)}`];
   const row = rowElement(listIndex, [commit.onHead ? "is-on-head" : "is-off-head", markOf(commit.id)], lanes, line, meta, widestColumnAt(listIndex, commit));
   row.dataset.id = commit.id;
@@ -304,10 +323,23 @@ async function paintTo(row) {
   return applySelection();
 }
 
+function chosenAlone(comparison) {
+  return comparison?.mode === "commits" && comparison.ids.length === 1 && !comparison.uncommitted ? comparison.ids[0] : null;
+}
+
 function chooseRow(row) {
   clearPicks();
   if (row.dataset.uncommitted) return setDiff({ mode: "onlyUncommitted" });
   if (!row.classList.contains("is-on-head")) return;
+  const watchId = state.watch.id;
+  const current = state.watch.comparison;
+  const alone = chosenAlone(current);
+  if (alone === row.dataset.id) {
+    const before = state.beforeChosen.get(watchId) ?? { mode: "onlyUncommitted" };
+    state.beforeChosen.delete(watchId);
+    return setDiff(before);
+  }
+  if (!alone) state.beforeChosen.set(watchId, current);
   state.selection.ids.add(row.dataset.id);
   state.selection.anchor = Number(row.dataset.index);
   return applySelection();
@@ -318,6 +350,7 @@ historyList.addEventListener("click", (event) => {
   if (!row || !state.watch) return;
   const chip = event.target.closest(".history-ref");
   if (event.metaKey && chip) return pickBranch(chip.dataset.name);
+  if (chip && !event.shiftKey && !event.metaKey && localName(chip) !== state.branch && state.switchBranch(localName(chip))) return;
   if (event.metaKey) return toggleRow(row);
   if (event.shiftKey) return paintTo(row);
   return chooseRow(row);

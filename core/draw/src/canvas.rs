@@ -50,6 +50,11 @@ impl Canvas {
         self.markup.push_str(&format!("<g class=\"{class}\">"));
     }
 
+    pub(super) fn open_tagged_group(&mut self, class: &str, folder: &str) {
+        self.markup
+            .push_str(&format!("<g class=\"{class}\" data-folder=\"{folder}\">"));
+    }
+
     pub(super) fn close_group(&mut self) {
         self.markup.push_str("</g>");
     }
@@ -86,26 +91,46 @@ impl Canvas {
     }
 
     pub(super) fn path(&mut self, class: &str, points: &[(f64, f64)], marker: &str) {
-        let Some(&(x0, y0)) = points.first() else {
+        let Some(d) = path_data(points) else {
             return;
         };
-        let mut d = format!("M{} {}", n(x0), n(y0));
-        for pair in points.windows(2) {
-            let ((x1, y1), (x2, y2)) = (pair[0], pair[1]);
-            if n(x1) == n(x2) {
-                d.push_str(&format!("V{}", n(y2)));
-            } else if n(y1) == n(y2) {
-                d.push_str(&format!("H{}", n(x2)));
-            } else {
-                d.push_str(&format!("L{} {}", n(x2), n(y2)));
-            }
-        }
         self.markup.push_str(&format!(
             "<path class=\"{class}\" d=\"{d}\" marker-end=\"url(#{marker})\"/>"
+        ));
+    }
+
+    pub(super) fn tagged_path(
+        &mut self,
+        class: &str,
+        points: &[(f64, f64)],
+        marker: &str,
+        (from, to): (&str, &str),
+    ) {
+        let Some(d) = path_data(points) else {
+            return;
+        };
+        self.markup.push_str(&format!(
+            "<path class=\"{class}\" d=\"{d}\" marker-end=\"url(#{marker})\" data-from=\"{from}\" data-to=\"{to}\"/>"
         ));
     }
 
     pub(super) fn prepend(&mut self, under: Canvas) {
         self.markup.insert_str(0, &under.markup);
     }
+}
+
+fn path_data(points: &[(f64, f64)]) -> Option<String> {
+    let &(x0, y0) = points.first()?;
+    let mut d = format!("M{} {}", n(x0), n(y0));
+    for pair in points.windows(2) {
+        let ((x1, y1), (x2, y2)) = (pair[0], pair[1]);
+        if n(x1) == n(x2) {
+            d.push_str(&format!("V{}", n(y2)));
+        } else if n(y1) == n(y2) {
+            d.push_str(&format!("H{}", n(x2)));
+        } else {
+            d.push_str(&format!("L{} {}", n(x2), n(y2)));
+        }
+    }
+    Some(d)
 }

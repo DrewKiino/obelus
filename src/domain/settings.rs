@@ -10,9 +10,14 @@ const PANE_SEPARATOR: char = '|';
 const TAB_SEPARATOR: char = ',';
 const ACTIVE_MARK: char = '*';
 
+pub const MAP_BOXES: &str = "map_boxes";
+pub const CHANGED_BOXES: &str = "changed";
+const MAP_BOX_CHOICES: [&str; 2] = ["all", CHANGED_BOXES];
+
 pub fn accepts(key: &str, value: &str) -> bool {
     match key {
         FILE_SORT => FILE_SORTS.contains(&value),
+        MAP_BOXES => MAP_BOX_CHOICES.contains(&value),
         PANE_LAYOUT => is_pane_layout(value),
         _ => false,
     }

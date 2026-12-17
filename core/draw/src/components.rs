@@ -4,7 +4,7 @@ use indexmap::{IndexMap, IndexSet};
 
 use super::canvas::{Anchor, Canvas, TextAt};
 use super::style::status_class;
-use super::text::{Weight, esc, sans_width};
+use super::text::{Weight, esc, esc_attr, sans_width};
 use uml::sequences::{Component, Components, Status, Uses};
 
 const BOX_HEIGHT: f64 = 52.0;
@@ -378,7 +378,12 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
         let start = (start.0 + ox, start.1 + oy);
         let end = (end.0 + ox, end.1 + oy);
         let class = status_class(uses.status);
-        canvas.path(&format!("sm {class}"), &[start, end], class);
+        canvas.tagged_path(
+            &format!("sm {class}"),
+            &[start, end],
+            class,
+            (&esc_attr(&uses.from), &esc_attr(&uses.to)),
+        );
     }
     canvas.open_group("cf");
     for frame in &laid.frames {
@@ -393,7 +398,10 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
     canvas.close_group();
     for (component, label, place) in &laid.boxes {
         statuses.insert(component.status);
-        canvas.open_group(&format!("bx {}", status_class(component.status)));
+        canvas.open_tagged_group(
+            &format!("bx {}", status_class(component.status)),
+            &esc_attr(&component.folder),
+        );
         canvas.rect("", place.x, place.y, place.width, BOX_HEIGHT, 8.0);
         let (cx, cy) = place.center();
         canvas.text(TextAt {

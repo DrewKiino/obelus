@@ -604,16 +604,19 @@ impl Watching {
         serde_json::to_string(&marks).map_err(|error| PortError(error.to_string()))
     }
 
-    pub fn change_map(&self, id: &str) -> Result<String, PortError> {
+    pub fn change_map(&self, id: &str, changed_only: bool) -> Result<String, PortError> {
         let built = self.latest(id)?;
-        Ok(draw::change_map_svg(
-            &built.change_set.change_map,
-            Fonts::Named,
-        ))
+        let change_map = &built.change_set.change_map;
+        let shown = if changed_only {
+            change_map.changed_only()
+        } else {
+            change_map.clone()
+        };
+        Ok(draw::change_map_svg(&shown, Fonts::Named))
     }
 
     pub fn shown(&self) -> Vec<Shown> {
-        locked(&self.inner.watches)
+        let mut shown = locked(&self.inner.watches)
             .values()
             .map(|watch| {
                 let state = locked(&watch.shared.state);
@@ -647,6 +650,8 @@ impl Watching {
                         .unwrap_or_default(),
                 }
             })
-            .collect()
+            .collect::<Vec<Shown>>();
+        shown.sort_by_key(|watch| watch.id.parse::<u64>().unwrap_or(u64::MAX));
+        shown
     }
 }

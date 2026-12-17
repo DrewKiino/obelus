@@ -52,7 +52,14 @@ function tabOf(group, tab) {
   button.draggable = true;
   button.dataset.panel = tab;
   button.textContent = panels.get(tab).dataset.title;
+  button.addEventListener("dragend", endDrag);
   return button;
+}
+
+function endDrag() {
+  dragged = null;
+  showHint(null);
+  document.body.classList.remove("is-dragging-pane");
 }
 
 function render() {
@@ -178,14 +185,8 @@ holder.addEventListener("drop", (event) => {
   event.preventDefault();
   const target = allowedTargetAt(event);
   const panel = dragged;
-  showHint(null);
+  endDrag();
   if (target) changed(moved(panel, target));
-});
-
-holder.addEventListener("dragend", () => {
-  dragged = null;
-  showHint(null);
-  document.body.classList.remove("is-dragging-pane");
 });
 
 export function startPanes(saved, { save, shown }) {
