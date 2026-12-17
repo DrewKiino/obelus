@@ -105,11 +105,11 @@ body.is-reading-file .review-steps, body.is-reading-file .review-find, body.is-r
 ::highlight(find) { background-color: var(--find-match); }
 ::highlight(find-current) { background-color: var(--find-current); }
 .review-choices { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(0, 0, 0, 0.05); }
-.review-step, .review-history-step, .review-choice { width: 28px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
-.review-step:hover:not(:disabled), .review-history-step:hover:not(:disabled), .review-choice[aria-pressed="false"]:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
+.review-step, .review-history-step, .review-choice, .review-map { width: 28px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
+.review-step:hover:not(:disabled), .review-history-step:hover:not(:disabled), .review-choice[aria-pressed="false"]:hover, .review-map[aria-pressed="false"]:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
 .review-step:disabled, .review-history-step:disabled { opacity: 0.35; }
-.review-step svg, .review-history-step svg, .review-choice svg, .file-full svg, .full-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.review-choice[aria-pressed="true"] { background: var(--raised); border-color: var(--border); color: var(--text); }
+.review-step svg, .review-history-step svg, .review-choice svg, .review-map svg, .file-full svg, .full-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.review-choice[aria-pressed="true"], .review-map[aria-pressed="true"] { background: var(--raised); border-color: var(--border); color: var(--text); }
 .review-body { flex: 1 1 0; min-height: 0; display: flex; }
 .minimap { position: relative; flex: 0 0 var(--minimap-width); border-left: 1px solid var(--border); background: var(--chrome); cursor: pointer; overflow: hidden; }
 .minimap-picture { position: absolute; inset: 0; width: 100%; height: 100%; }
