@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use draw::Fonts;
 use serde_json::{Value, json};
-use uml::Languages;
+use uml::{Languages, Range};
 
 use crate::api::dto::protocol::{DRAW, LIST_WATCHES, READ_GRAPH, START_WATCHING, STOP_WATCHING};
 use crate::api::{client, mcp};
@@ -44,7 +44,7 @@ pub fn watch(paths: &Paths, folder: &str, baseline: &str) -> Result<(), String> 
         START_WATCHING,
         json!({"folder": folder.to_string_lossy(), "baseline": baseline}),
     )?)?;
-    let baseline: String = started["baseline"]
+    let baseline: String = started["floor"]
         .as_str()
         .unwrap_or_default()
         .chars()
@@ -77,11 +77,11 @@ pub fn watches(paths: &Paths) -> Result<(), String> {
     }
     for watch in &listed {
         emit(&format!(
-            "{}  {}  {}  since {}  {}",
+            "{}  {}  {}  {}  {}",
             watch["id"].as_str().unwrap_or_default(),
             watch["branch"].as_str().unwrap_or_default(),
             watch["folder"].as_str().unwrap_or_default(),
-            watch["baseline"].as_str().unwrap_or_default(),
+            watch["range"].as_str().unwrap_or_default(),
             state_of(watch)
         ))?;
     }
@@ -119,9 +119,14 @@ fn graph(folder: &str, baseline: &str, out: &str) -> Result<(), String> {
         .canonicalize()
         .map_err(|error| format!("{folder}: {error}"))?;
     let baseline = GitRepo::resolve_commit(&folder, baseline).map_err(|error| error.0)?;
-    let repo = GitRepo::new(&folder, &baseline);
+    let paths = Paths::from_home()?;
+    let range = Range {
+        floor: Some(baseline.clone()),
+        ceiling: None,
+    };
+    let repo = GitRepo::open(&folder, &range, &paths.ceilings());
     let mut languages = LanguageServers {
-        swift_cache: Paths::from_home()?.swift_cache(),
+        swift_cache: paths.swift_cache(),
     }
     .for_folder(&folder);
     let sequences = uml::build(&repo, &baseline, &mut languages).map_err(|error| error.0)?;

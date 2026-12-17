@@ -8,7 +8,8 @@ use crate::domain::build::{DrawnFile, NotRead};
 pub struct Started {
     pub id: String,
     pub folder: String,
-    pub baseline: String,
+    pub floor: Option<String>,
+    pub ceiling: Option<String>,
     pub branch: String,
 }
 
@@ -17,7 +18,7 @@ pub struct Started {
 pub struct Shown {
     pub id: String,
     pub folder: String,
-    pub baseline: String,
+    pub range: String,
     pub branch: String,
     pub building: bool,
     pub error: Option<String>,

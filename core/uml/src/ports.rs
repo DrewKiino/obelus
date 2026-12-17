@@ -87,6 +87,8 @@ pub enum Liveness {
 
 pub trait Repo: Send + Sync {
     fn liveness(&self) -> Liveness;
+    fn floor(&self) -> Result<String, PortError>;
+    fn reading_folder(&self) -> Result<std::path::PathBuf, PortError>;
     fn changes(&self) -> Result<Vec<FileChange>, PortError>;
     fn baseline_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError>;
@@ -105,22 +107,29 @@ pub trait Changes: Send + Sync {
     ) -> Result<Box<dyn Send>, PortError>;
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Range {
+    pub floor: Option<String>,
+    pub ceiling: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WatchRecord {
     pub id: String,
     pub folder: String,
-    pub baseline: String,
+    pub range: Range,
 }
 
 pub trait Store: Send + Sync {
     fn watches(&self) -> Result<Vec<WatchRecord>, PortError>;
-    fn add(&self, folder: &str, baseline: &str) -> Result<WatchRecord, PortError>;
+    fn add(&self, folder: &str, range: &Range) -> Result<WatchRecord, PortError>;
+    fn set_range(&self, id: &str, range: &Range) -> Result<(), PortError>;
     fn remove(&self, id: &str) -> Result<(), PortError>;
 }
 
 pub trait Repos: Send + Sync {
     fn resolve(&self, folder: &std::path::Path, revision: &str) -> Result<String, PortError>;
-    fn open(&self, folder: &std::path::Path, baseline: &str) -> Box<dyn Repo>;
+    fn open(&self, folder: &std::path::Path, range: &Range) -> Box<dyn Repo>;
 }
 
 pub trait Languages: Send + Sync {

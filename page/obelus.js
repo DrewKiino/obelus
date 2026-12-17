@@ -298,7 +298,7 @@ function renderStatus(watch) {
     return;
   }
   const where = document.createElement("span");
-  where.textContent = `${watch.folder} since ${watch.baseline}`;
+  where.textContent = `${watch.folder} ${watch.range}`;
   const state = document.createElement("span");
   state.textContent = statusOf(watch);
   if (!watch.building && watch.error) state.className = "is-failed";

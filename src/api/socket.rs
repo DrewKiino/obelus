@@ -5,8 +5,8 @@ use draw::Fonts;
 use serde_json::Value;
 
 use crate::api::dto::protocol::{
-    DRAW, LIST_WATCHES, READ_GRAPH, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply, decode,
-    encode,
+    DRAW, LIST_WATCHES, READ_GRAPH, SET_RANGE, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply,
+    decode, encode,
 };
 use crate::service::watch_service::Watching;
 
@@ -19,8 +19,12 @@ fn text_argument<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String
         .ok_or_else(|| format!("{name} is required"))
 }
 
+fn optional_argument<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
+    arguments[name].as_str().filter(|value| !value.is_empty())
+}
+
 fn file_argument(arguments: &Value) -> Option<&str> {
-    arguments["file"].as_str().filter(|value| !value.is_empty())
+    optional_argument(arguments, "file")
 }
 
 fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
@@ -31,6 +35,16 @@ fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
                 .start(
                     text_argument(arguments, "folder")?,
                     text_argument(arguments, "baseline")?,
+                )
+                .map_err(|error| error.0)?;
+            serde_json::to_string_pretty(&started).map_err(|error| error.to_string())
+        }
+        SET_RANGE => {
+            let started = watching
+                .set_range(
+                    text_argument(arguments, "id")?,
+                    optional_argument(arguments, "floor"),
+                    optional_argument(arguments, "ceiling"),
                 )
                 .map_err(|error| error.0)?;
             serde_json::to_string_pretty(&started).map_err(|error| error.to_string())

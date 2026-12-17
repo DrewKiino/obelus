@@ -1,12 +1,18 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use diff::{FileChange, parse_unified_zero};
-use uml::{Liveness, PortError, Repo, Repos};
+use uml::{Liveness, PortError, Range, Repo, Repos};
+
+const PUSHED: &str = "@{upstream}";
+const HEAD: &str = "HEAD";
 
 pub struct GitRepo {
     folder: PathBuf,
-    baseline: String,
+    range: Range,
+    floor: Result<String, PortError>,
+    ceilings: PathBuf,
 }
 
 pub(super) fn run(folder: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, PortError> {
@@ -30,10 +36,12 @@ fn lines_of(bytes: Vec<u8>) -> Option<Vec<String>> {
 }
 
 impl GitRepo {
-    pub fn new(folder: &Path, baseline: &str) -> GitRepo {
+    pub fn open(folder: &Path, range: &Range, ceilings: &Path) -> GitRepo {
         GitRepo {
             folder: folder.to_path_buf(),
-            baseline: baseline.to_string(),
+            range: range.clone(),
+            floor: floor_of(folder, range),
+            ceilings: ceilings.to_path_buf(),
         }
     }
 
@@ -71,15 +79,102 @@ impl GitRepo {
     }
 }
 
-pub struct GitRepos;
+fn floor_of(folder: &Path, range: &Range) -> Result<String, PortError> {
+    if let Some(floor) = &range.floor {
+        return Ok(floor.clone());
+    }
+    let tip = range.ceiling.as_deref().unwrap_or(HEAD);
+    run(folder, &["merge-base", tip, PUSHED])?
+        .map(|sha| text(sha).trim().to_string())
+        .filter(|sha| !sha.is_empty())
+        .ok_or_else(|| {
+            PortError(format!(
+                "{} has no pushed commit to start from: push the branch or give a floor",
+                folder.display()
+            ))
+        })
+}
+
+fn export(folder: &Path, commit: &str, into: &Path) -> Result<(), PortError> {
+    let could_not = |error: std::io::Error| {
+        PortError(format!(
+            "exporting {commit} into {}: {error}",
+            into.display()
+        ))
+    };
+    std::fs::create_dir_all(into).map_err(could_not)?;
+    let mut archive = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(["archive", "--format=tar", commit])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(could_not)?;
+    let tar = archive
+        .stdout
+        .take()
+        .ok_or_else(|| PortError(format!("git archive {commit} gave no output")))?;
+    let unpacked = Command::new("tar")
+        .args(["-x", "-f", "-", "-C"])
+        .arg(into)
+        .stdin(Stdio::from(tar))
+        .stderr(Stdio::null())
+        .status()
+        .map_err(could_not)?;
+    let archived = archive.wait().map_err(could_not)?;
+    if archived.success() && unpacked.success() {
+        Ok(())
+    } else {
+        Err(PortError(format!("exporting {commit} failed")))
+    }
+}
+
+fn exported(folder: &Path, commit: &str, ceilings: &Path) -> Result<PathBuf, PortError> {
+    let target = ceilings.join(commit);
+    if target.is_dir() {
+        return Ok(target);
+    }
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let partial = ceilings.join(format!("{commit}.partial-{started}"));
+    let outcome = export(folder, commit, &partial).and_then(|()| {
+        std::fs::rename(&partial, &target).or_else(|error| {
+            if target.is_dir() {
+                Ok(())
+            } else {
+                Err(PortError(format!(
+                    "keeping the export of {commit}: {error}"
+                )))
+            }
+        })
+    });
+    if partial.exists() {
+        let _ = std::fs::remove_dir_all(&partial);
+    }
+    outcome.map(|()| target)
+}
+
+pub struct GitRepos {
+    ceilings: PathBuf,
+}
+
+impl GitRepos {
+    pub fn new(ceilings: &Path) -> GitRepos {
+        GitRepos {
+            ceilings: ceilings.to_path_buf(),
+        }
+    }
+}
 
 impl Repos for GitRepos {
     fn resolve(&self, folder: &Path, revision: &str) -> Result<String, PortError> {
         GitRepo::resolve_commit(folder, revision)
     }
 
-    fn open(&self, folder: &Path, baseline: &str) -> Box<dyn Repo> {
-        Box::new(GitRepo::new(folder, baseline))
+    fn open(&self, folder: &Path, range: &Range) -> Box<dyn Repo> {
+        Box::new(GitRepo::open(folder, range, &self.ceilings))
     }
 }
 
@@ -98,12 +193,17 @@ impl Repo for GitRepo {
                 };
             }
         }
-        let baseline = format!("{}^{{commit}}", self.baseline);
-        match run(&self.folder, &["cat-file", "-e", &baseline]) {
-            Ok(Some(_)) => {}
-            _ => {
+        for (end, commit) in [
+            ("floor", &self.range.floor),
+            ("ceiling", &self.range.ceiling),
+        ] {
+            let Some(commit) = commit else {
+                continue;
+            };
+            let named = format!("{commit}^{{commit}}");
+            if !matches!(run(&self.folder, &["cat-file", "-e", &named]), Ok(Some(_))) {
                 return Liveness::Gone {
-                    reason: format!("the baseline commit {} no longer exists", self.baseline),
+                    reason: format!("the {end} commit {commit} no longer exists"),
                 };
             }
         }
@@ -115,48 +215,59 @@ impl Repo for GitRepo {
         Liveness::Live { branch }
     }
 
+    fn floor(&self) -> Result<String, PortError> {
+        self.floor.clone()
+    }
+
+    fn reading_folder(&self) -> Result<PathBuf, PortError> {
+        match &self.range.ceiling {
+            None => Ok(self.folder.clone()),
+            Some(ceiling) => exported(&self.folder, ceiling, &self.ceilings),
+        }
+    }
+
     fn changes(&self) -> Result<Vec<FileChange>, PortError> {
-        let diff = run(
-            &self.folder,
-            &[
-                "diff",
-                "-U0",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-renames",
-                &self.baseline,
-                "--",
-            ],
-        )?
-        .ok_or_else(|| PortError(format!("git diff {} failed", self.baseline)))?;
+        let floor = self.floor()?;
+        let mut asked = vec![
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            &floor,
+        ];
+        asked.extend(self.range.ceiling.as_deref());
+        asked.push("--");
+        let diff = run(&self.folder, &asked)?
+            .ok_or_else(|| PortError(format!("git diff {floor} failed")))?;
         let mut changes = parse_unified_zero(&text(diff));
-        changes.extend(self.untracked()?);
+        if self.range.ceiling.is_none() {
+            changes.extend(self.untracked()?);
+        }
         Ok(changes)
     }
 
     fn baseline_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
-        let blob = format!("{}:{path}", self.baseline);
+        let blob = format!("{}:{path}", self.floor()?);
         Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
     }
 
     fn patch(&self, path: &str, context: u32) -> Result<String, PortError> {
+        let floor = self.floor()?;
         let context = format!("-U{context}");
-        let tracked = run(
-            &self.folder,
-            &[
-                "diff",
-                &context,
-                "--no-color",
-                "--no-ext-diff",
-                "--no-renames",
-                &self.baseline,
-                "--",
-                path,
-            ],
-        )?
-        .map(text)
-        .unwrap_or_default();
-        if !tracked.is_empty() || !self.folder.join(path).is_file() {
+        let mut asked = vec![
+            "diff",
+            &context,
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            &floor,
+        ];
+        asked.extend(self.range.ceiling.as_deref());
+        asked.extend(["--", path]);
+        let tracked = run(&self.folder, &asked)?.map(text).unwrap_or_default();
+        if !tracked.is_empty() || self.range.ceiling.is_some() || !self.folder.join(path).is_file()
+        {
             return Ok(tracked);
         }
         let output = Command::new("git")
@@ -178,8 +289,14 @@ impl Repo for GitRepo {
     }
 
     fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
-        Ok(std::fs::read(self.folder.join(path))
-            .ok()
-            .and_then(lines_of))
+        match &self.range.ceiling {
+            None => Ok(std::fs::read(self.folder.join(path))
+                .ok()
+                .and_then(lines_of)),
+            Some(ceiling) => {
+                let blob = format!("{ceiling}:{path}");
+                Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
+            }
+        }
     }
 }

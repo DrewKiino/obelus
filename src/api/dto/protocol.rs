@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 pub const SERVER_NAME: &str = "obelus";
 pub const START_WATCHING: &str = "start_watching";
 pub const STOP_WATCHING: &str = "stop_watching";
+pub const SET_RANGE: &str = "set_range";
 pub const READ_GRAPH: &str = "read_graph";
 pub const LIST_WATCHES: &str = "list_watches";
 pub const DRAW: &str = "draw";
@@ -46,6 +47,19 @@ pub fn tools() -> Value {
                     "baseline": {"type": "string", "description": "The commit the work started from: a sha, branch or tag that names a commit, such as the commit a worktree was made from."}
                 },
                 "required": ["folder", "baseline"]
+            }
+        },
+        {
+            "name": SET_RANGE,
+            "description": "Set the commits a watch compares, keeping its id. The floor is the older side and the ceiling the newer side. With no floor, the floor is the last pushed commit of the folder's branch, and it moves after every push. With no ceiling, the newer side is the folder as it is now: committed, uncommitted and untracked files. With a ceiling, only committed work up to the ceiling counts. Pass neither to compare the last pushed commit with all work not pushed yet.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The id start_watching returned."},
+                    "floor": {"type": ["string", "null"], "description": "The older commit: a sha, branch or tag. Null for the last pushed commit."},
+                    "ceiling": {"type": ["string", "null"], "description": "The newer commit: a sha, branch or tag. Null for the folder as it is now."}
+                },
+                "required": ["id"]
             }
         },
         {

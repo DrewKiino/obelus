@@ -43,6 +43,10 @@ impl Paths {
         self.folder.join("serve.log")
     }
 
+    pub fn ceilings(&self) -> PathBuf {
+        self.folder.join("cache").join("ceilings")
+    }
+
     pub fn swift_cache(&self) -> PathBuf {
         self.folder.join("cache").join("swift")
     }

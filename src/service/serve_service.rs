@@ -68,7 +68,7 @@ pub fn run(port: u16) -> Result<(), String> {
     let watching = Watching::new(
         Ports {
             store: Box::new(store),
-            repos: Box::new(GitRepos),
+            repos: Box::new(GitRepos::new(&paths.ceilings())),
             languages: Box::new(LanguageServers {
                 swift_cache: paths.swift_cache(),
             }),
