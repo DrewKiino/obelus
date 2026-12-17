@@ -95,8 +95,9 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .history-spacer { position: relative; }
 .history-row { position: absolute; left: 0; right: 0; box-sizing: border-box; height: 44px; padding: 5px 10px 5px var(--history-graph-width, 40px); display: flex; flex-direction: column; justify-content: center; gap: 2px; cursor: default; }
 .history-row:hover { background: rgba(0, 0, 0, 0.035); }
+.history-row.is-first-other::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--border); }
 .history-row.is-newer { background: rgba(45, 91, 215, 0.10); box-shadow: inset 3px 0 0 var(--accent); }
-.history-row.is-older { background: rgba(130, 100, 32, 0.12); box-shadow: inset 3px 0 0 var(--changed); }
+.history-row.is-older { background: rgba(180, 83, 9, 0.12); box-shadow: inset 3px 0 0 var(--changed); }
 .history-row.is-skipped { background: rgba(210, 41, 31, 0.08); box-shadow: inset 3px 0 0 var(--removed); }
 .history-row.is-skipped .history-subject { text-decoration: line-through; }
 .history-row.is-picked { box-shadow: inset 0 0 0 1px var(--accent); }

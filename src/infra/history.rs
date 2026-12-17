@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use uml::{Histories, Logged, LoggedCommit, PortError, RefKind, RefName};
+use uml::{DEFAULT_BRANCH, Histories, Logged, LoggedCommit, PortError, RefKind, RefName};
 
 use super::git::run;
 
@@ -116,6 +116,15 @@ impl Histories for GitHistories {
             head: Some(head),
             branch: answer(folder, &["symbolic-ref", "-q", "--short", HEAD_ALONE])?,
             upstream: answer(folder, &["rev-parse", "--abbrev-ref", "@{upstream}"])?,
+            default: answer(
+                folder,
+                &[
+                    "rev-parse",
+                    "-q",
+                    "--verify",
+                    &format!("{DEFAULT_BRANCH}^{{commit}}"),
+                ],
+            )?,
         })
     }
 }

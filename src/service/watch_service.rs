@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -14,7 +15,7 @@ use crate::api::dto::history::{HistoryCommit, HistoryPage};
 use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
-use crate::domain::graph::{LaidOutCommit, laid_out_rows, reachable_from};
+use crate::domain::graph::{LaidOutCommit, OwnFirst, laid_out_rows, own_first};
 use crate::domain::watch::{Reading, Shared, SharedLanguages, Signal, Watch};
 
 pub struct Ports {
@@ -31,6 +32,7 @@ struct History {
     logged: Logged,
     commits: Vec<HistoryCommit>,
     lanes: u32,
+    own: usize,
 }
 
 const KEPT_BUILDS: usize = 32;
@@ -111,12 +113,48 @@ fn opened(inner: &Inner, record: &WatchRecord) -> Box<dyn Repo> {
 }
 
 fn history_of(signature: Vec<u8>, logged: Logged) -> History {
-    let laid_out: Vec<LaidOutCommit> = logged
+    let logged_order: Vec<LaidOutCommit> = logged
         .commits
         .iter()
         .map(|commit| LaidOutCommit {
             id: &commit.id,
             parents: &commit.parents,
+        })
+        .collect();
+    let OwnFirst {
+        order,
+        own,
+        on_head,
+    } = own_first(
+        &logged_order,
+        logged.head.as_deref(),
+        logged.default.as_deref(),
+    );
+    let own_ids: HashSet<&str> = order[..own]
+        .iter()
+        .map(|&index| logged.commits[index].id.as_str())
+        .collect();
+    let drawn_parents: Vec<Vec<String>> = order
+        .iter()
+        .enumerate()
+        .map(|(position, &index)| {
+            let parents = &logged.commits[index].parents;
+            if position < own {
+                return parents.clone();
+            }
+            parents
+                .iter()
+                .filter(|parent| !own_ids.contains(parent.as_str()))
+                .cloned()
+                .collect()
+        })
+        .collect();
+    let laid_out: Vec<LaidOutCommit> = order
+        .iter()
+        .zip(&drawn_parents)
+        .map(|(&index, parents)| LaidOutCommit {
+            id: &logged.commits[index].id,
+            parents,
         })
         .collect();
     let rows = laid_out_rows(&laid_out);
@@ -131,25 +169,21 @@ fn history_of(signature: Vec<u8>, logged: Logged) -> History {
         })
         .max()
         .map_or(0, |widest| widest + 1);
-    let on_head = logged
-        .head
-        .as_deref()
-        .map(|head| reachable_from(&laid_out, head))
-        .unwrap_or_else(|| vec![false; laid_out.len()]);
-    let commits = logged
-        .commits
+    let commits = order
         .iter()
         .zip(rows)
-        .zip(on_head)
-        .map(|((commit, graph), on_head)| HistoryCommit {
-            id: commit.id.clone(),
-            parents: commit.parents.clone(),
-            subject: commit.subject.clone(),
-            author: commit.author.clone(),
-            time: commit.time,
-            refs: commit.refs.clone(),
-            graph,
-            on_head,
+        .map(|(&index, graph)| {
+            let commit = &logged.commits[index];
+            HistoryCommit {
+                id: commit.id.clone(),
+                parents: commit.parents.clone(),
+                subject: commit.subject.clone(),
+                author: commit.author.clone(),
+                time: commit.time,
+                refs: commit.refs.clone(),
+                graph,
+                on_head: on_head[index],
+            }
         })
         .collect();
     History {
@@ -160,6 +194,7 @@ fn history_of(signature: Vec<u8>, logged: Logged) -> History {
         },
         commits,
         lanes,
+        own,
     }
 }
 
@@ -594,6 +629,7 @@ impl Watching {
             head: history.logged.head.as_deref(),
             branch: history.logged.branch.as_deref(),
             upstream: history.logged.upstream.as_deref(),
+            own_commits: history.own,
             commits: &history.commits[from..until],
         })
         .map_err(|error| PortError(error.to_string()))

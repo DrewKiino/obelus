@@ -139,6 +139,38 @@ pub fn laid_out_rows(commits: &[LaidOutCommit<'_>]) -> Vec<GraphRow> {
         .collect()
 }
 
+pub struct OwnFirst {
+    pub order: Vec<usize>,
+    pub own: usize,
+    pub on_head: Vec<bool>,
+}
+
+pub fn own_first<'a>(
+    commits: &[LaidOutCommit<'a>],
+    head: Option<&'a str>,
+    default: Option<&'a str>,
+) -> OwnFirst {
+    let on_head = head
+        .map(|head| reachable_from(commits, head))
+        .unwrap_or_else(|| vec![false; commits.len()]);
+    let on_default = default
+        .map(|default| reachable_from(commits, default))
+        .unwrap_or_else(|| vec![true; commits.len()]);
+    let is_own: Vec<bool> = on_head
+        .iter()
+        .zip(&on_default)
+        .map(|(on_head, on_default)| *on_head && !*on_default)
+        .collect();
+    let mut order: Vec<usize> = (0..commits.len()).filter(|&index| is_own[index]).collect();
+    let own = order.len();
+    order.extend((0..commits.len()).filter(|&index| !is_own[index]));
+    OwnFirst {
+        order,
+        own,
+        on_head,
+    }
+}
+
 pub fn reachable_from<'a>(commits: &[LaidOutCommit<'a>], head: &'a str) -> Vec<bool> {
     let mut reached: HashSet<&str> = HashSet::from([head]);
     commits

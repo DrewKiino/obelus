@@ -24,5 +24,6 @@ pub struct HistoryPage<'a> {
     pub head: Option<&'a str>,
     pub branch: Option<&'a str>,
     pub upstream: Option<&'a str>,
+    pub own_commits: usize,
     pub commits: &'a [HistoryCommit],
 }

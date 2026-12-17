@@ -139,6 +139,7 @@ pub struct Logged {
     pub head: Option<String>,
     pub branch: Option<String>,
     pub upstream: Option<String>,
+    pub default: Option<String>,
 }
 
 pub trait Histories: Send + Sync {
@@ -160,7 +161,7 @@ pub trait Changes: Send + Sync {
 
 const HEAD: &str = "HEAD";
 const UPSTREAM: &str = "@{upstream}";
-const DEFAULT_BRANCH: &str = "origin/HEAD";
+pub const DEFAULT_BRANCH: &str = "origin/HEAD";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CommitSeries {

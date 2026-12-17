@@ -32,6 +32,7 @@ const state = {
   head: null,
   branch: null,
   upstream: null,
+  ownCommits: 0,
   firstPage: "",
   marks: { newer: new Set(), older: new Set(), skipped: new Set(), uncommitted: false },
   selection: { ids: new Set(), uncommitted: false, anchor: null },
@@ -207,7 +208,8 @@ function commitRow(listIndex, commit) {
   const lanes = lanesOf({ column: commit.graph.column, radius: isHead ? headRadius : nodeRadius, className }, commit.graph.edges);
   const line = [...withoutTrackedRemotes(commit.refs).map(refChip), span("history-subject", commit.subject)];
   const meta = [span("history-sha", commit.id.slice(0, shortShaLength)), `${commit.author} · ${ago(commit.time)}`];
-  const row = rowElement(listIndex, [commit.onHead ? "is-on-head" : "is-off-head", markOf(commit.id)], lanes, line, meta, widestColumnAt(listIndex, commit));
+  const firstOther = state.ownCommits > 0 && listIndex === state.ownCommits + 1 ? "is-first-other" : null;
+  const row = rowElement(listIndex, [commit.onHead ? "is-on-head" : "is-off-head", markOf(commit.id), firstOther], lanes, line, meta, widestColumnAt(listIndex, commit));
   row.dataset.id = commit.id;
   row.title = commit.subject;
   return row;
@@ -436,6 +438,7 @@ export async function showHistory(watch) {
     state.head = loaded.head;
     state.branch = loaded.branch;
     state.upstream = loaded.upstream;
+    state.ownCommits = loaded.ownCommits;
   }
   state.marks = marks
     ? { newer: new Set(marks.newer), older: new Set(marks.older), skipped: new Set(marks.skipped), uncommitted: marks.uncommitted }
