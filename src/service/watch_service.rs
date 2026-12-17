@@ -32,10 +32,13 @@ struct History {
     lanes: u32,
 }
 
+const KEPT_BUILDS: usize = 32;
+
 struct Inner {
     ports: Ports,
     watches: Mutex<IndexMap<String, Watch>>,
     histories: Mutex<IndexMap<String, Arc<History>>>,
+    kept: Mutex<IndexMap<String, Arc<Built>>>,
     observer: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -193,8 +196,21 @@ fn work(
         }
         shared.settled.notify_all();
         observe(&inner);
-        let outcome = listing
-            .and_then(|listed| build(repo.as_ref(), &mut locked(&languages), &inner, listed));
+        let kept_key = fixed_commits
+            .as_ref()
+            .map(|commits| format!("{}\n{commits}", record.folder));
+        let kept = kept_key
+            .as_deref()
+            .and_then(|key| inner.upgrade()?.kept_build(key));
+        let outcome = listing.and_then(|listed| match kept {
+            Some(built) => Ok(built),
+            None => build(repo.as_ref(), &mut locked(&languages), &inner, listed),
+        });
+        if let (Some(key), Ok(built), Some(inner)) = (kept_key, &outcome, inner.upgrade())
+            && built.not_read.is_empty()
+        {
+            inner.keep_build(key, built.clone());
+        }
         built_commits = fixed_commits.filter(|_| outcome.is_ok());
         {
             let mut state = locked(&shared.state);
@@ -216,6 +232,22 @@ fn observe(inner: &Weak<Inner>) {
 }
 
 impl Inner {
+    fn kept_build(&self, key: &str) -> Option<Arc<Built>> {
+        let mut kept = locked(&self.kept);
+        let built = kept.shift_remove(key)?;
+        kept.insert(key.to_string(), built.clone());
+        Some(built)
+    }
+
+    fn keep_build(&self, key: String, built: Arc<Built>) {
+        let mut kept = locked(&self.kept);
+        kept.shift_remove(&key);
+        kept.insert(key, built);
+        if kept.len() > KEPT_BUILDS {
+            kept.shift_remove_index(0);
+        }
+    }
+
     fn forget(&self, id: &str) {
         let removed = locked(&self.watches).shift_remove(id);
         let _ = self.ports.store.remove(id);
@@ -241,6 +273,7 @@ impl Watching {
                 ports,
                 watches: Mutex::new(IndexMap::new()),
                 histories: Mutex::new(IndexMap::new()),
+                kept: Mutex::new(IndexMap::new()),
                 observer,
             }),
         }
