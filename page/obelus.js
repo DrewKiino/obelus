@@ -378,6 +378,7 @@ function createSection(watchId, file) {
   const section = { element, diffBox, graphTabs, picture, note, file, watchId, graphs: [], sequence: null, version: -1, diffVersion: -1, diff: null, largeShown: false, near: false };
   sectionOfElement.set(element, section);
   nearObserver.observe(element);
+  sectionResize.observe(element);
   return section;
 }
 
@@ -478,6 +479,8 @@ function renderDiff(section) {
     table.append(header, ...hunk.rows.map(diffRow));
   }
   section.diffBox.replaceChildren(table);
+  section.ticks = null;
+  scheduleMinimap();
 }
 
 async function loadDiff(section, watch) {
@@ -507,6 +510,7 @@ const nearObserver = new IntersectionObserver((entries) => {
 
 function dropSection(section) {
   nearObserver.unobserve(section.element);
+  sectionResize.unobserve(section.element);
   section.element.remove();
 }
 
@@ -558,6 +562,7 @@ async function drawFiles(watch, ticket) {
   if (ticket !== shown.ticket) return;
   if (firstPlacing) list.scrollTop = shown.scrolls.get(watch.id) ?? 0;
   renderSteps();
+  scheduleMinimap();
 }
 
 function shownSections() {
@@ -583,6 +588,7 @@ function renderSteps() {
 
 function applyShowing() {
   document.body.classList.toggle("show-graphs", showingKind === "graphs");
+  scheduleMinimap();
   for (const choice of reviewBar.querySelectorAll(".review-choice")) {
     choice.setAttribute("aria-pressed", String(choice.dataset.show === showingKind));
   }
@@ -612,7 +618,115 @@ reviewBar.addEventListener("click", (event) => {
   if (target) list.scrollTop = target.offsetTop;
 });
 
-list.addEventListener("scroll", renderSteps, { passive: true });
+list.addEventListener("scroll", () => {
+  renderSteps();
+  placeMinimapView();
+}, { passive: true });
+
+const minimap = document.querySelector(".minimap");
+const minimapPicture = minimap.querySelector(".minimap-picture");
+const minimapView = minimap.querySelector(".minimap-view");
+const minimapLineHeight = 18;
+const minimapSmallestView = 12;
+let minimapFrame = 0;
+let minimapScale = 1;
+let minimapDrag = null;
+
+function scheduleMinimap() {
+  if (minimapFrame) return;
+  minimapFrame = requestAnimationFrame(() => {
+    minimapFrame = 0;
+    drawMinimap();
+  });
+}
+
+const sectionResize = new ResizeObserver(scheduleMinimap);
+new ResizeObserver(scheduleMinimap).observe(list);
+
+function ticksOf(section) {
+  if (section.ticks) return section.ticks;
+  if (!section.diffBox.querySelector(".diff-table")) return [];
+  const top = section.element.offsetTop;
+  section.ticks = [...section.diffBox.querySelectorAll(".diff-row.added > span:first-child, .diff-row.removed > span:first-child")]
+    .map((cell) => ({ y: cell.offsetTop - top, added: cell.parentElement.classList.contains("added") }));
+  return section.ticks;
+}
+
+function minimapColors() {
+  const style = getComputedStyle(minimap);
+  const color = (name) => style.getPropertyValue(name).trim();
+  return { waiting: color("--minimap-waiting"), loaded: color("--minimap-loaded"), edge: color("--border"), added: color("--new"), removed: color("--removed") };
+}
+
+function drawMinimap() {
+  if (showingKind !== "diffs" || minimap.offsetParent === null) return;
+  const width = minimap.clientWidth;
+  const height = minimap.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  minimapPicture.width = Math.round(width * ratio);
+  minimapPicture.height = Math.round(height * ratio);
+  const context = minimapPicture.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  minimapScale = list.scrollHeight > 0 ? Math.min(1, height / list.scrollHeight) : 1;
+  const colors = minimapColors();
+  const tick = Math.max(1, minimapLineHeight * minimapScale);
+  for (const section of shownSections()) {
+    const top = section.offsetTop * minimapScale;
+    const blockHeight = section.offsetHeight * minimapScale;
+    const shownSection = shown.sections.get(section.dataset.path);
+    const loaded = Boolean(shownSection?.diff);
+    context.fillStyle = loaded ? colors.loaded : colors.waiting;
+    context.fillRect(0, top, width, blockHeight);
+    context.fillStyle = colors.edge;
+    context.fillRect(0, top, width, 1);
+    if (!shownSection) continue;
+    for (const mark of ticksOf(shownSection)) {
+      context.fillStyle = mark.added ? colors.added : colors.removed;
+      context.fillRect(6, top + mark.y * minimapScale, width - 12, tick);
+    }
+  }
+  placeMinimapView();
+}
+
+function placeMinimapView() {
+  minimapView.style.top = `${list.scrollTop * minimapScale}px`;
+  minimapView.style.height = `${Math.max(minimapSmallestView, list.clientHeight * minimapScale)}px`;
+}
+
+function minimapY(event) {
+  return event.clientY - minimap.getBoundingClientRect().top;
+}
+
+function scrollMinimapTo(viewTop) {
+  list.scrollTop = viewTop / minimapScale;
+}
+
+minimap.addEventListener("mousedown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const y = minimapY(event);
+  const viewTop = minimapView.offsetTop;
+  const viewHeight = minimapView.offsetHeight;
+  const grab = y >= viewTop && y <= viewTop + viewHeight ? y - viewTop : viewHeight / 2;
+  minimapDrag = { grab };
+  scrollMinimapTo(y - grab);
+});
+
+window.addEventListener("mousemove", (event) => {
+  if (!minimapDrag) return;
+  scrollMinimapTo(minimapY(event) - minimapDrag.grab);
+});
+
+window.addEventListener("mouseup", () => {
+  minimapDrag = null;
+});
+
+minimap.addEventListener("mousemove", (event) => {
+  const y = minimapY(event) / minimapScale;
+  const section = shownSections().find((candidate) => candidate.offsetTop + candidate.offsetHeight > y);
+  minimap.title = section ? section.dataset.path : "";
+});
 
 list.addEventListener("click", (event) => {
   const full = event.target.closest(".file-full");
