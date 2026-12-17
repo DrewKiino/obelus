@@ -495,13 +495,17 @@ function renderDiff(section) {
   }
   const table = document.createElement("div");
   table.className = "diff-table";
+  section.codeCells = [];
   for (const hunk of diff.hunks) {
     const header = document.createElement("div");
     header.className = "diff-hunk";
+    const rows = hunk.rows.map(diffRow);
+    for (const row of rows) section.codeCells.push(row.lastElementChild);
     header.textContent = hunk.header;
-    table.append(header, ...hunk.rows.map(diffRow));
+    table.append(header, ...rows);
   }
   section.diffBox.replaceChildren(table);
+  paintFind();
 }
 
 async function loadDiff(section, watch) {
@@ -513,6 +517,7 @@ async function loadDiff(section, watch) {
     if (section.diffVersion !== version) return;
     section.diff = diff;
     placeDiff(section);
+    if (find.query) scheduleFind();
   } catch (error) {
     if (section.diffVersion === version) section.diffBox.replaceChildren(diffNote(`The diff could not be read: ${error.message}`));
   }
@@ -676,7 +681,7 @@ function minimapColors() {
   const color = (name) => style.getPropertyValue(name).trim();
   return {
     page: color("--raised"), edge: color("--border"), ink: color("--text"), subtle: color("--subtle"),
-    hunk: color("--hunk-row"), addedRow: color("--added-row"), removedRow: color("--removed-row"), addedMark: color("--added-mark"), removedMark: color("--removed-mark")
+    hunk: color("--hunk-row"), found: color("--find-minimap"), addedRow: color("--added-row"), removedRow: color("--removed-row"), addedMark: color("--added-mark"), removedMark: color("--removed-mark")
   };
 }
 
@@ -751,11 +756,14 @@ function drawMinimap() {
     const diff = section?.diff;
     if (!diff || !diffHasTable(section)) continue;
     let y = section.diffBox.offsetTop;
+    let line = 0;
+    const found = foundLinesOf(element.dataset.path);
     for (const hunk of diff.hunks) {
       if (y > to) break;
       const hunkBottom = y + hunkHeaderHeight + hunk.rows.length * diffLineHeight;
       if (hunkBottom < from) {
         y = hunkBottom;
+        line += hunk.rows.length;
         continue;
       }
       context.fillStyle = colors.hunk;
@@ -763,8 +771,15 @@ function drawMinimap() {
       y += hunkHeaderHeight;
       for (const row of hunk.rows) {
         if (y > to) break;
-        if (y + diffLineHeight >= from) drawMinimapRow(context, row, y * minimapScale - geometry.offset, width, colors);
+        if (y + diffLineHeight >= from) {
+          drawMinimapRow(context, row, y * minimapScale - geometry.offset, width, colors);
+          if (found?.has(line)) {
+            context.fillStyle = colors.found;
+            context.fillRect(0, y * minimapScale - geometry.offset, width, minimapLineHeight);
+          }
+        }
         y += diffLineHeight;
+        line += 1;
       }
     }
   }
@@ -803,6 +818,149 @@ window.addEventListener("mouseup", () => {
   if (!minimapDrag) return;
   minimapDrag = null;
   minimap.classList.remove("is-dragging");
+});
+
+const findField = document.querySelector(".find-field");
+const findCount = document.querySelector(".find-count");
+const findScrollFraction = 1 / 3;
+const loweredLines = new WeakMap();
+const find = { query: "", matches: [], current: -1, foundLines: new Map(), frame: 0 };
+
+function linesOf(diff) {
+  let lines = loweredLines.get(diff);
+  if (lines) return lines;
+  lines = diff.hunks.flatMap((hunk) => hunk.rows.map((row) => row.text.toLowerCase()));
+  loweredLines.set(diff, lines);
+  return lines;
+}
+
+function foundLinesOf(path) {
+  return find.query ? find.foundLines.get(path) : null;
+}
+
+function sectionsInOrder() {
+  return [...list.querySelectorAll(".file-section")].map((element) => shown.sections.get(element.dataset.path)).filter(Boolean);
+}
+
+function runFind() {
+  const query = findField.value.toLowerCase();
+  const previous = find.matches[find.current];
+  find.query = query;
+  find.matches = [];
+  find.foundLines = new Map();
+  if (query) {
+    for (const section of sectionsInOrder()) {
+      const diff = section.diff;
+      if (!diff || diff.binary) continue;
+      const lines = linesOf(diff);
+      const found = new Set();
+      lines.forEach((text, line) => {
+        let at = text.indexOf(query);
+        while (at >= 0) {
+          find.matches.push({ path: section.file, line, start: at, end: at + query.length });
+          found.add(line);
+          at = text.indexOf(query, at + query.length);
+        }
+      });
+      if (found.size) find.foundLines.set(section.file, found);
+    }
+  }
+  const kept = previous ? find.matches.findIndex((match) => match.path === previous.path && match.line >= previous.line) : -1;
+  find.current = find.matches.length ? Math.max(0, kept) : -1;
+  renderFindCount();
+  paintFind();
+  scheduleMinimap();
+}
+
+function scheduleFind() {
+  if (find.frame) return;
+  find.frame = requestAnimationFrame(() => {
+    find.frame = 0;
+    runFind();
+  });
+}
+
+function renderFindCount() {
+  findCount.textContent = !find.query ? "" : find.matches.length ? `${find.current + 1} of ${find.matches.length}` : "No matches";
+}
+
+function rangeIn(cell, start, end) {
+  const range = document.createRange();
+  const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+  let passed = 0;
+  let opened = false;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const length = node.data.length;
+    if (!opened && start <= passed + length) {
+      range.setStart(node, start - passed);
+      opened = true;
+    }
+    if (opened && end <= passed + length) {
+      range.setEnd(node, end - passed);
+      return range;
+    }
+    passed += length;
+  }
+  return null;
+}
+
+function paintFind() {
+  if (!window.CSS?.highlights) return;
+  CSS.highlights.delete("find");
+  CSS.highlights.delete("find-current");
+  if (!find.query) return;
+  const ranges = [];
+  let currentRange = null;
+  find.matches.forEach((match, index) => {
+    const section = shown.sections.get(match.path);
+    const cell = section?.renderedDiff === section?.diff ? section?.codeCells?.[match.line] : null;
+    if (!cell) return;
+    const range = rangeIn(cell, match.start, match.end);
+    if (!range) return;
+    if (index === find.current) currentRange = range;
+    else ranges.push(range);
+  });
+  CSS.highlights.set("find", new Highlight(...ranges));
+  if (currentRange) CSS.highlights.set("find-current", new Highlight(currentRange));
+}
+
+function showFound(step) {
+  if (!find.matches.length) return;
+  find.current = (find.current + step + find.matches.length) % find.matches.length;
+  const match = find.matches[find.current];
+  const section = shown.sections.get(match.path);
+  if (!section) return;
+  if (!diffHasTable(section)) section.largeShown = true;
+  if (section.renderedDiff !== section.diff) renderDiff(section);
+  const cell = section.codeCells?.[match.line];
+  if (cell) list.scrollTop = cell.offsetTop - list.clientHeight * findScrollFraction;
+  renderFindCount();
+  paintFind();
+}
+
+findField.addEventListener("input", scheduleFind);
+
+findField.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    if (find.query !== findField.value.toLowerCase()) runFind();
+    showFound(event.shiftKey ? -1 : find.current < 0 ? 0 : 1);
+    return;
+  }
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  findField.value = "";
+  runFind();
+  findField.blur();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
+  if (showingKind !== "diffs" || shown.full) return;
+  event.preventDefault();
+  findField.focus();
+  findField.select();
 });
 
 minimap.addEventListener("mousemove", (event) => {
