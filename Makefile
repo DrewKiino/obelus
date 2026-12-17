@@ -12,6 +12,7 @@ stop-serve:
 
 install: build stop-serve
 	mkdir -p $(dir $(INSTALLED))
+	rm -f $(INSTALLED)
 	cp target/release/obelus $(INSTALLED)
 
 lint:
