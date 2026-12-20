@@ -21,7 +21,9 @@ pub fn ensure_serving(paths: &Paths) -> Result<(), String> {
         .append(true)
         .open(paths.log())
         .map_err(|error| format!("{}: {error}", paths.log().display()))?;
-    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let program = std::env::current_exe()
+        .and_then(|program| program.canonicalize())
+        .map_err(|error| error.to_string())?;
     let mut child = Command::new(program)
         .arg(HELPER_FLAG)
         .stdin(Stdio::null())
