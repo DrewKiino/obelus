@@ -1,139 +1,145 @@
+<p align="center"><img src="icons/icon.png" width="128" alt="The Obelus app icon"></p>
+
 # Obelus
 
-Obelus shows what changed in a git checkout: the diff of each changed file, and a change map. The change map is the Component level of the [C4 model](https://c4model.com). It has a box for each folder with changed functions and an arrow for each folder that calls another.
+Obelus is a Mac app that shows what changed in a git checkout. It shows the diff of each changed file and a change map. The change map is the Component level of the [C4 model](https://c4model.com). It has a box for each folder with changed functions, and an arrow for each folder that calls another.
 
-Obelus watches the folder and updates when a file changes. It reads committed, uncommitted and untracked files.
+Obelus updates when a file changes. It reads committed, uncommitted and untracked files. The calls come from the language server of each language, not from text matches.
 
-Calls come from each language's own language server, not from text matching.
+## Install
 
-## Requirements
+Obelus needs these items:
 
-- macOS 26 or later
-- git
-- A Rust toolchain (the version is set in `rust-toolchain.toml`)
-- The Tauri CLI: `cargo install tauri-cli`
-- The language server for each language you want to read:
+- macOS 26 or later, and git.
+- A Rust toolchain. `rust-toolchain.toml` sets the version.
+- The Tauri CLI: `cargo install tauri-cli`.
+- A language server for each language that you want Obelus to read:
 
-| Language | Files | Server Obelus runs |
+| Language | Files | Server |
 |---|---|---|
 | Rust | `.rs` | `rust-analyzer` |
 | Swift | `.swift` (Swift packages and Xcode projects) | `sourcekit-lsp` (comes with Xcode) |
 | Kotlin | `.kt`, `.kts` | `kotlin-lsp` |
 | TypeScript | `.ts`, `.tsx`, `.mts`, `.cts` | `tsc --lsp` (TypeScript 7) |
 
-When a server is missing, Obelus lists those files as not read, with the reason, and draws the rest.
+When a server is not there, Obelus lists those files as not read, with the reason. It draws the other files.
 
-## Install
+Install Obelus:
 
 ```sh
 make install
 ```
 
-This builds Obelus.app, puts it in `/Applications`, and links `~/.local/bin/obelus` to the command inside it. Make sure `~/.local/bin` is on your `PATH`. If Obelus is running, `make install` stops it.
+This command builds Obelus.app and puts it in `/Applications`. It also links `~/.local/bin/obelus` to the command in the app. Make sure that `~/.local/bin` is on your `PATH`. When Obelus runs, `make install` stops it first.
 
-## Use
+## Start
 
-Watch a checkout:
+1. Watch a checkout: `obelus watch ~/code/my-app`.
+2. Open Obelus from `/Applications`.
 
-```sh
-obelus watch ~/code/my-app
-```
+The top of the window has one tab for each watch. Click a tab to show its watch. Click × on a tab to stop the watch.
 
-Open Obelus to see the watch. The window has five views, from left to right:
+Below the tabs, the window has four views:
 
-- **Branches**: every watch. Click one to show it.
-- **History**: every branch's commits, with the commits the diff covers marked. The commits on the checked-out branch that the default branch (`origin/HEAD`) does not have come first. A line divides them from the other commits, which follow newest first. Use it to choose the diff, as described in [Choosing the diff in the window](#choosing-the-diff-in-the-window).
-- **Files**: the changed files as a tree. Files git does not track yet, and folders that hold only those files, are a little lighter. Click a file to select only that file. Click it again to clear the selection. Command-click adds or removes one file, and Shift-click selects every file between the last file you clicked and this one. When files are selected, Diffs shows only those files and the Map focuses their boxes.
-- **Diffs**: each changed file with its diff. A diff of more than 500 changed lines starts folded. Click the chevron on its header to open it. The two buttons at the top show the diffs inline, with removed lines above added lines, or side by side, with the old file on the left and the new file on the right. Inline is the default, and Obelus keeps the choice in its settings.
-- **Map**: the change map. Each folder is a frame inside its parent folder's frame. Each box shows how many lines changed in its folder, and its colour is stronger when more lines changed: the box with the most lines is at full colour, and a box with no changes is lightest. Test files are not on the map: files in an Xcode test target, under `Tests/` in a Swift package, under `src/test` or `src/androidTest` in Kotlin, under `tests/` in Rust, and TypeScript files named `.test.` or `.spec.` or under `__tests__`. The buttons at the top show all the boxes, or only the boxes with changes. Click a box to select its files, which shows only those files in Diffs, and to show only the box, the boxes it connects to and the lines between them. Click the box again, or click an empty part of the Map, to clear the selection and show everything.
+| View | What it shows |
+|---|---|
+| **History** | The commits of each branch. The commits that the diff covers have a mark. Use it to [choose the diff](#choose-the-diff-in-the-window). |
+| **Files** | The changed files as a tree. Click a file to show only that file. Command-click adds or removes a file. Shift-click adds the files between 2 clicks. |
+| **Diffs** | The diff of each changed file, inline or side by side. A diff of more than 500 changed lines starts folded. |
+| **Map** | The change map. A box with more changed lines has a stronger colour. Click a box to show only its files and the boxes that connect to it. |
 
-The views sit in at most four panes, so at least two views share a pane. Diffs and Map share one at the start. Each view has a tab at the top of its pane. Click a tab to choose which view a shared pane shows. Drag a tab onto another pane's tabs, or onto the middle of that pane, to move the view into that pane. Drag a tab to the left or right edge of a pane to give the view its own pane beside it, when there are fewer than four. A pane that holds Diffs or Map fills the rest of the window, every other pane is 15%, and an empty 52-pixel column sits on the left. Obelus keeps the layout in its settings.
+Yellow shows a changed line or box, green shows an added one, and red shows a removed one. The map does not show test files.
 
-The window updates by itself when you edit, commit or push.
+The views sit in a maximum of 4 panes. Drag a view's tab onto a pane to move the view there. Drag it to the edge of a pane to make a new pane. Drag the line between 2 panes to change their sizes. Obelus keeps the layout and the sizes.
 
-## The Obelus helper
+The window updates when you edit, commit or push.
 
-The engine runs in the Obelus helper: Obelus.app with no window, shown by its icon in the menu bar. The window, `obelus` commands and agents each start the helper when it is not running, and all of them use the same one.
+## The helper
 
-- Close the window, or press Command-Q, and the helper keeps watching. Its Dock icon goes away.
+The Obelus helper runs the watches. The helper is Obelus.app with no window, and it has an icon in the menu bar.
+
+- The window, the `obelus` command and agents start the helper when it does not run. They all use the same helper.
+- Close the window or press Command-Q, and the helper continues to watch. Its Dock icon goes away.
 - Click the menu bar icon and choose **Open Obelus** to show the window again.
-- Choose **Quit Obelus** to stop the helper and every watch it runs. The watches start again the next time Obelus starts.
+- Choose **Quit Obelus** to stop the helper. The watches start again when Obelus starts.
 
 ## Comparisons
 
-A comparison says which changes a watch counts. It is the one input every command and tool takes, and it is `uncommitted` when you leave it out.
+A comparison tells Obelus which changes to count. Each command and each agent tool takes one. When you do not give one, Obelus uses `uncommitted`.
 
 | Comparison | What it counts |
 |---|---|
-| `uncommitted` | The work not committed yet |
-| `unpushed` | Every commit not pushed yet, and the work not committed |
-| `default` | What the folder as it is now has that the default branch (`origin/HEAD`) lacks, since the two split |
-| `range [<old-base>..<old-tip>] <new-base>[..<new-tip>]` | The commits after `<new-base>`, up to `<new-tip>` or the folder as it is now. With the old series, how they differ from it |
-| `branch [<a>] <b>` | What `<a>` (the folder as it is now when left out) has that `<b>` lacks, since the two split |
-| `commits <commit>... [uncommitted]` | What the commits change together, applied in order onto the parent of the oldest one. A commit that needs a commit left out is skipped |
+| `uncommitted` | The work that you did not commit |
+| `unpushed` | Each commit that you did not push, and the work that you did not commit |
+| `default` | What the folder has that the default branch (`origin/HEAD`) does not have, since the two split |
+| `range [<old-base>..<old-tip>] <new-base>[..<new-tip>]` | The commits after `<new-base>`, up to `<new-tip>` or the folder as it is now. With the old series, how the two series differ |
+| `branch [<a>] <b>` | What `<a>` has that `<b>` does not have, since the two split. Without `<a>`, Obelus uses the folder as it is now |
+| `commits <commit>... [uncommitted]` | What the commits change together, applied in sequence onto the parent of the oldest one. Obelus skips a commit that needs a commit you did not select |
 
-Every comparison except `commits` is a range diff: a new series of commits (`<base>..<tip>`, as in git), and an optional old series. With no old series, the change is the new series' diff. With an old series, it is the difference between the two series' diffs, as `git range-diff` shows it, and each line in the file panel has two marks: how the line changed between the series, then what it does in its own diff.
+With an old series, Obelus shows how the diffs of the two series differ, as `git range-diff` does. Each line then has two marks: how the line changed between the series, and what it does in its own diff.
 
-Commit names such as `HEAD` and `@{upstream}` are looked up again on every redraw, so `uncommitted` follows each commit and `unpushed` follows each push.
+Obelus finds commit names such as `HEAD` and `@{upstream}` again at each redraw. Thus `uncommitted` follows each commit, and `unpushed` follows each push.
 
-## Choosing the diff in the window
+## Choose the diff in the window
 
-| Do this in the history | The diff becomes |
+| Do this in History | The diff becomes |
 |---|---|
 | Choose **Diff Settings** > Only uncommitted, Only unpushed or Against default | `uncommitted`, `unpushed` or `default` |
-| Click a commit of the checked-out branch | That commit. Click it again to go back to the diff you had before |
-| Cmd-click commits, or click one and Shift-click another to select the commits between | `commits`, for the commits of the checked-out branch you selected |
-| Click the name of a branch that another watch has checked out | No change to the diff. The window shows that watch |
-| Cmd-click two branch names | `branch`: the second against the first |
-| Cmd-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch |
+| Click a commit of the checked-out branch | That commit. Click it again to go back to the diff from before |
+| Command-click commits, or click one and Shift-click another | `commits`, for the commits that you selected |
+| Click the name of a branch that another watch has checked out | The same diff. The window shows that watch |
+| Command-click two branch names | `branch`: the second branch against the first |
+| Command-click **Uncommitted changes** and a branch name | `branch`: the folder as it is now against that branch |
 
-The **Diff Settings** button shows the diff the watch uses now, for example "Against default" or "3 commits".
+The **Diff Settings** button shows the diff that the watch uses, for example "Against default" or "3 commits".
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `obelus watch <folder> [<comparison>]` | Starts watching a git checkout |
+| `obelus watch <folder> [<comparison>]` | Starts a watch on a git checkout |
 | `obelus diff <id> <comparison>` | Sets which changes a watch counts |
 | `obelus watches` | Lists the watches |
-| `obelus read <id>` | Prints a watch's changed files and change map as JSON |
+| `obelus read <id>` | Prints the changed files and the change map of a watch as JSON |
 | `obelus unwatch <id>` | Stops a watch |
-| `obelus graph <folder> <out> [<comparison>]` | Writes `changes.json` and `change-map.svg` once, with no engine |
-| `obelus mcp` | Serves the Obelus tools to an agent over stdio |
+| `obelus graph <folder> <out> [<comparison>]` | Writes `changes.json` and `change-map.svg` one time, without the helper |
+| `obelus mcp` | Gives the Obelus tools to an agent over stdio |
 
 ## Use with an agent
 
-`obelus mcp` is an MCP server. It gives an agent four tools:
+`obelus mcp` is an MCP server with four tools:
 
-- `start_watching`: watch a folder with a comparison.
-- `read_changes`: read the changed files and the change map as JSON.
-- `set_diff`: set which changes a watch counts. The comparison is an object with a `mode` of `onlyUncommitted`, `onlyUnpushed`, `againstDefault`, `rangeDiff` (with `new` and an optional `old`, each a `base` and a `tip`), `againstBranch` (with `b` and an optional `a`) or `commits` (with `ids` and an optional `uncommitted`).
-- `stop_watching`: stop a watch.
+- `start_watching`: starts a watch on a folder with a comparison.
+- `read_changes`: reads the changed files and the change map as JSON.
+- `set_diff`: sets which changes a watch counts.
+- `stop_watching`: stops a watch.
 
-To add it to Claude Code:
+In `set_diff`, the comparison is an object with a `mode`. The modes are `onlyUncommitted`, `onlyUnpushed`, `againstDefault`, `rangeDiff`, `againstBranch` and `commits`. The tool description gives the fields of each mode.
+
+Add Obelus to Claude Code:
 
 ```sh
 claude mcp add obelus -- obelus mcp
 ```
 
-The agent's watches show in the same window.
+The watches of an agent show in the same window as your watches.
 
-## How the code is laid out
+## Code
 
 ```
 src/            the Obelus app, which is also the obelus command
   api/          the app and its window, CLI, MCP server, local socket
   service/      the engine: watches and builds
   domain/       watch and build records
-  infra/        git, file watcher, SQLite store, language servers, highlighting
-page/           the window's page (HTML, CSS, JS), built into the binary
+  infra/        git, file watcher, SQLite store, language servers, highlights
+page/           the page in the window (HTML, CSS, JS), built into the binary
 icons/          the app icon (AppIcon.icon) and the menu bar icon
 
 core/draw       turns the change map into SVG
    │ uses
-core/uml        the call graph, and the change map built from it
+core/uml        the call graph, and the change map from it
    │ uses
-core/diff       line diffs and word-level matching
+core/diff       line diffs and word matches
 ```
 
 The `core` crates do no input or output. The binary gives them git and the language servers through the traits in `core/uml/src/ports.rs`.
@@ -143,9 +149,9 @@ Obelus keeps its data in `~/Library/Application Support/Obelus`.
 ## Development
 
 ```sh
-make build    # build Obelus.app
-make icons    # compile icons/AppIcon.icon into the icon files the build uses
-make lint     # clippy with warnings as errors, and a format check
+make build    # builds Obelus.app
+make icons    # compiles icons/AppIcon.icon into the icon files for the build
+make lint     # runs clippy with warnings as errors, and a format check
 ```
 
 ## License
