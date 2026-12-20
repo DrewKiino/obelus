@@ -1,5 +1,5 @@
-import { showHistory, whenBranchTapped } from "./history.js";
-import { startPanes } from "./panes.js";
+import { forgetHistories, showHistory, whenBranchTapped, whenHistoryLoading } from "./history.js";
+import { showBusy, startPanes } from "./panes.js";
 
 async function api(path, options) {
   const response = await fetch(path, options);
@@ -21,7 +21,7 @@ const viewAnimationDuration = 240;
 const viewSettleDelay = 150;
 const wheelLineHeight = 16;
 
-const branchList = document.querySelector(".branch-list");
+const branchTabs = document.querySelector(".branch-tabs");
 const list = document.querySelector(".files");
 const changeTree = document.querySelector(".change-tree");
 const changeCounts = document.querySelector(".change-counts");
@@ -262,29 +262,48 @@ function activeWatch() {
   return shown.watches.find((watch) => watch.id === shown.activeId) || null;
 }
 
+const loading = { history: new Map(), diffs: new Map(), map: new Map() };
+
+function countLoading(kind, watchId, step) {
+  const count = (loading[kind].get(watchId) ?? 0) + step;
+  if (count > 0) loading[kind].set(watchId, count);
+  else loading[kind].delete(watchId);
+  renderBusy();
+}
+
+function renderBusy() {
+  const watch = activeWatch();
+  if (!watch) return showBusy([]);
+  const listing = watch.building && watch.changed.length === 0;
+  const busy = {
+    history: loading.history.has(watch.id),
+    files: listing,
+    diffs: listing || loading.diffs.has(watch.id),
+    map: watch.building || loading.map.has(watch.id)
+  };
+  showBusy(Object.keys(busy).filter((panel) => busy[panel]));
+}
+
+whenHistoryLoading((watchId, started) => countLoading("history", watchId, started ? 1 : -1));
+
 function renderBranches() {
-  branchList.replaceChildren(...shown.watches.map((watch) => {
-    const row = document.createElement("div");
-    row.className = "branch-row" + (watch.id === shown.activeId ? " is-active" : "");
-    row.dataset.id = watch.id;
-    row.title = watch.folder;
-    const names = document.createElement("div");
-    names.className = "branch-names";
+  branchTabs.replaceChildren(...shown.watches.map((watch) => {
+    const tab = document.createElement("div");
+    tab.className = "branch-tab" + (watch.id === shown.activeId ? " is-active" : "");
+    tab.dataset.id = watch.id;
+    tab.title = watch.folder;
     const branch = document.createElement("span");
     branch.className = "branch-name";
     branch.textContent = tabTitle(watch);
-    const folder = document.createElement("span");
-    folder.className = "branch-folder";
-    folder.textContent = folderName(watch.folder);
-    names.append(branch, folder);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "branch-close";
     close.setAttribute("aria-label", `Stop watching ${tabTitle(watch)}`);
     close.textContent = "×";
-    row.append(names, close);
-    return row;
+    tab.append(branch, close);
+    return tab;
   }));
+  branchTabs.querySelector(".branch-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function statusOf(watch) {
@@ -599,6 +618,7 @@ async function loadDiff(section, watch) {
   if (!watch || section.diffVersion === watch.version) return;
   const version = watch.version;
   section.diffVersion = version;
+  countLoading("diffs", watch.id, 1);
   try {
     const diff = await (await api(`api/diff?${query({ id: watch.id, file: section.file })}`)).json();
     if (section.diffVersion !== version) return;
@@ -607,8 +627,10 @@ async function loadDiff(section, watch) {
     if (find.query) scheduleFind();
   } catch (error) {
     if (section.diffVersion === version) section.diffBox.replaceChildren(diffNote(`The diff could not be read: ${error.message}`));
+  } finally {
+    countLoading("diffs", watch.id, -1);
   }
-  renderSteps();
+  if (section.watchId === shown.listedId) renderSteps();
 }
 
 const nearObserver = new IntersectionObserver((entries) => {
@@ -629,9 +651,27 @@ function dropSection(section) {
   section.element.remove();
 }
 
-function dropSections() {
-  for (const section of shown.sections.values()) dropSection(section);
-  shown.sections.clear();
+const sectionsByWatch = new Map();
+
+function setAsideSections() {
+  for (const section of shown.sections.values()) {
+    nearObserver.unobserve(section.element);
+    sectionResize.unobserve(section.element);
+    section.element.remove();
+    section.near = false;
+    section.setAside = true;
+  }
+}
+
+function bringBack(section) {
+  if (!section.setAside) return;
+  section.setAside = false;
+  nearObserver.observe(section.element);
+  sectionResize.observe(section.element);
+}
+
+function forgetSections(liveIds) {
+  for (const id of sectionsByWatch.keys()) if (!liveIds.has(id) && id !== shown.listedId) sectionsByWatch.delete(id);
 }
 
 const fileSorts = {
@@ -721,10 +761,13 @@ function orderedFiles(folder, files) {
 }
 
 async function drawFiles(watch, ticket) {
-  if (shown.listedId !== (watch?.id ?? null)) {
+  const switched = shown.listedId !== (watch?.id ?? null);
+  if (switched) {
     if (shown.listedId) shown.scrolls.set(shown.listedId, list.scrollTop);
-    dropSections();
+    setAsideSections();
     shown.listedId = watch?.id ?? null;
+    shown.sections = sectionsByWatch.get(shown.listedId) ?? new Map();
+    if (shown.listedId) sectionsByWatch.set(shown.listedId, shown.sections);
   }
   if (!watch) return;
   const ordered = orderedFiles(treeOf(watch.changed), []);
@@ -734,7 +777,7 @@ async function drawFiles(watch, ticket) {
     dropSection(section);
     shown.sections.delete(path);
   }
-  const firstPlacing = shown.sections.size === 0;
+  const firstPlacing = switched || shown.sections.size === 0;
   for (const file of ordered) {
     let section = shown.sections.get(file.path);
     if (!section) {
@@ -746,6 +789,7 @@ async function drawFiles(watch, ticket) {
     const notRead = watch.notRead.find((entry) => entry.path === file.path);
     section.note.textContent = notRead ? `Calls not read: ${notRead.reason}` : "";
     list.append(section.element);
+    bringBack(section);
     if (section.near || find.query) loadDiff(section, watch);
   }
   const picks = picked();
@@ -1200,6 +1244,12 @@ function placeChangeMap() {
   changeMap.placed = true;
 }
 
+const keptMaps = new Map();
+
+function forgetMaps(liveIds) {
+  for (const key of keptMaps.keys()) if (!liveIds.has(key.split("\n")[0])) keptMaps.delete(key);
+}
+
 async function showChangeMap(watch) {
   if (!watch) {
     changeMapCanvas.world.replaceChildren();
@@ -1211,7 +1261,18 @@ async function showChangeMap(watch) {
   const fresh = watch.id !== changeMap.watchId || changeMap.boxes !== changeMap.drawnBoxes;
   const boxes = changeMap.boxes;
   Object.assign(changeMap, { watchId: watch.id, version: watch.mapped, drawnBoxes: boxes });
-  const svg = await changeMapOf(watch.id);
+  const drawingKey = `${watch.id}\n${boxes}`;
+  const kept = keptMaps.get(drawingKey);
+  let svg = kept?.version === watch.mapped ? kept.svg : null;
+  if (svg === null) {
+    countLoading("map", watch.id, 1);
+    try {
+      svg = await changeMapOf(watch.id);
+    } finally {
+      countLoading("map", watch.id, -1);
+    }
+    keptMaps.set(drawingKey, { version: watch.mapped, svg });
+  }
   if (changeMap.watchId !== watch.id || changeMap.drawnBoxes !== boxes) return;
   if (fresh && changeMapCanvas.settleTimer) {
     clearTimeout(changeMapCanvas.settleTimer);
@@ -1864,10 +1925,18 @@ async function refresh() {
   for (const key of shown.views.keys()) if (!ids.has(key.split("\n")[0])) shown.views.delete(key);
   for (const key of shown.folded) if (!ids.has(key.split("\n")[0])) shown.folded.delete(key);
   for (const id of shown.scrolls.keys()) if (!ids.has(id)) shown.scrolls.delete(id);
+  forgetSections(ids);
+  forgetHistories(ids);
+  forgetMaps(ids);
   if (!ids.has(shown.activeId)) shown.activeId = watches[0]?.id ?? null;
+  await showActive(ticket);
+}
+
+async function showActive(ticket) {
   const active = activeWatch();
   document.body.classList.toggle("is-empty", !active);
   renderBranches();
+  renderBusy();
   renderStatus(active);
   showHistory(active).catch(() => {});
   showChangeMap(active).catch(() => {});
@@ -1876,29 +1945,37 @@ async function refresh() {
   renderTree(active);
 }
 
-branchList.addEventListener("click", async (event) => {
-  const row = event.target.closest(".branch-row");
-  if (!row) return;
+branchTabs.addEventListener("click", async (event) => {
+  const tab = event.target.closest(".branch-tab");
+  if (!tab) return;
   if (event.target.closest(".branch-close")) {
-    await api(`api/stop?${query({ id: row.dataset.id })}`, { method: "POST" });
+    await api(`api/stop?${query({ id: tab.dataset.id })}`, { method: "POST" });
     return;
   }
-  shown.activeId = row.dataset.id;
-  await refresh();
+  if (tab.dataset.id === shown.activeId) return;
+  shown.activeId = tab.dataset.id;
+  await showActive(++shown.ticket);
 });
+
+branchTabs.addEventListener("wheel", (event) => {
+  if (event.deltaX !== 0 || event.deltaY === 0) return;
+  event.preventDefault();
+  branchTabs.scrollLeft += event.deltaY;
+}, { passive: false });
 
 whenBranchTapped((branch) => {
   const watch = shown.watches.find((candidate) => candidate.branch === branch);
   if (!watch || watch.id === shown.activeId) return false;
   shown.activeId = watch.id;
-  refresh();
+  showActive(++shown.ticket);
   return true;
 });
 
 scheduleMinimap();
 const savedSettings = await (await api("api/settings")).json();
-startPanes(savedSettings.pane_layout, {
-  save: (layout) => api(`api/settings?${query({ key: "pane_layout", value: layout })}`, { method: "POST" }).catch(() => {}),
+const saveSetting = (key) => (value) => api(`api/settings?${query({ key, value })}`, { method: "POST" }).catch(() => {});
+startPanes({ layout: savedSettings.pane_layout, sizes: savedSettings.pane_sizes }, {
+  save: { layout: saveSetting("pane_layout"), sizes: saveSetting("pane_sizes") },
   shown: (panel) => {
     if (panel === "map") placeChangeMap();
     if (panel === "diffs") scheduleMinimap();

@@ -7,19 +7,15 @@
 <link rel="stylesheet" href="obelus.css">
 </head>
 <body>
+<nav class="branch-tabs" aria-label="Branches"></nav>
 <div class="panels">
-<section class="panel branches" data-panel="branches" data-title="Branches" aria-label="Branches">
-  <div class="branch-list"></div>
-</section>
 <aside class="panel history" data-panel="history" data-title="History" aria-label="History">
-  <div class="history-bar">
-    <div class="diff-settings">
-      <button type="button" class="diff-settings-button" aria-haspopup="menu" aria-expanded="false"><span class="diff-settings-name">Diff Settings</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-      <div class="diff-settings-menu" role="menu" hidden>
-        <button type="button" role="menuitemradio" data-mode="onlyUncommitted" aria-checked="false">Only uncommitted</button>
-        <button type="button" role="menuitemradio" data-mode="onlyUnpushed" aria-checked="false">Only unpushed</button>
-        <button type="button" role="menuitemradio" data-mode="againstDefault" aria-checked="false">Against default</button>
-      </div>
+  <div class="diff-settings pane-tab-accessory">
+    <button type="button" class="diff-settings-button" aria-haspopup="menu" aria-expanded="false"><span class="diff-settings-name">Diff Settings</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="diff-settings-menu" role="menu" hidden>
+      <button type="button" role="menuitemradio" data-mode="onlyUncommitted" aria-checked="false">Only uncommitted</button>
+      <button type="button" role="menuitemradio" data-mode="onlyUnpushed" aria-checked="false">Only unpushed</button>
+      <button type="button" role="menuitemradio" data-mode="againstDefault" aria-checked="false">Against default</button>
     </div>
   </div>
   <div class="history-problem" hidden></div>

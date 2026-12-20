@@ -56,12 +56,36 @@ impl Placed {
     }
 }
 
-fn count_line(lines: usize) -> String {
-    match lines {
-        0 => "no change".to_string(),
-        1 => "1 line changed".to_string(),
-        many => format!("{many} lines changed"),
+const NO_CHANGE: &str = "no change";
+
+fn count_parts(component: &Component) -> Vec<(&'static str, String)> {
+    let added = (component.added > 0).then(|| ("pa", format!("+{}", component.added)));
+    let removed = (component.removed > 0).then(|| ("pr", format!("\u{2212}{}", component.removed)));
+    added.into_iter().chain(removed).collect()
+}
+
+fn count_text(component: &Component) -> String {
+    let parts = count_parts(component);
+    if parts.is_empty() {
+        return NO_CHANGE.to_string();
     }
+    parts
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn count_markup(component: &Component) -> String {
+    let parts = count_parts(component);
+    if parts.is_empty() {
+        return esc(NO_CHANGE);
+    }
+    parts
+        .into_iter()
+        .map(|(class, text)| format!("<tspan class=\"{class}\">{}</tspan>", esc(&text)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn tint_strength(lines: usize, most_lines: usize) -> f64 {
@@ -72,9 +96,9 @@ fn tint_strength(lines: usize, most_lines: usize) -> f64 {
     LEAST_STRENGTH + (1.0 - LEAST_STRENGTH) * share
 }
 
-fn box_width(label: &str, lines: usize) -> f64 {
+fn box_width(label: &str, component: &Component) -> f64 {
     let name = sans_width(label, NAME_SIZE, Weight::SemiBold);
-    let count = sans_width(&count_line(lines), COUNT_SIZE, Weight::Regular);
+    let count = sans_width(&count_text(component), COUNT_SIZE, Weight::Regular);
     (name.max(count) + 2.0 * BOX_PAD).max(BOX_MIN_WIDTH)
 }
 
@@ -187,7 +211,7 @@ impl<'a> Block<'a> {
 fn block<'a>(item: &Item<'a>, uses: &[Uses]) -> Block<'a> {
     match item {
         Item::Box { component, label } => {
-            let width = box_width(label, component.lines);
+            let width = box_width(label, component);
             Block {
                 width,
                 height: BOX_HEIGHT,
@@ -439,7 +463,7 @@ pub(super) fn layout(components: &Components) -> Option<Laid> {
             x: cx,
             y: cy + 13.0,
             anchor: Anchor::Middle,
-            markup: &esc(&count_line(component.lines)),
+            markup: &count_markup(component),
         });
         canvas.close_group();
     }

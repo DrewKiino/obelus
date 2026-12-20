@@ -16,6 +16,7 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".bx rect{stroke-width:1.2}",
     ".bx text{font-size:12.5px;font-weight:600;fill:#11171D;text-anchor:middle}",
     ".bx text.m{font-size:11.5px;font-weight:400;fill:#5D646C}",
+    ".bx text.m .pa{font-weight:600;fill:#197037}.bx text.m .pr{font-weight:600;fill:#D2291F}",
     ".bx.new rect{fill:#F6FBF8;stroke:#197037}",
     ".bx.chg rect{fill:#FFFBF0;stroke:#D97706}",
     ".bx.mov rect{fill:#DFECF4;stroke:#48687D}",

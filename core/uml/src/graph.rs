@@ -274,16 +274,24 @@ impl Reading<'_> {
         }
         folders.sort_keys();
         uses.sort_keys();
-        let mut lines: HashMap<String, usize> = HashMap::new();
+        let mut tallies: HashMap<String, (usize, usize)> = HashMap::new();
         for path in &self.read_paths {
             let change = &self.changes[path];
-            *lines.entry(folder_of(path)).or_default() += change.added.len() + change.removed.len();
+            let tally = tallies.entry(folder_of(path)).or_default();
+            tally.0 += change.added.len();
+            tally.1 += change.removed.len();
         }
         Components {
             boxes: folders
                 .into_iter()
-                .map(|(folder, statuses)| Component {
-                    lines: lines.get(&folder).copied().unwrap_or(0),
+                .map(|(folder, statuses)| {
+                    let (added, removed) = tallies.get(&folder).copied().unwrap_or_default();
+                    (folder, statuses, added, removed)
+                })
+                .map(|(folder, statuses, added, removed)| Component {
+                    lines: added + removed,
+                    added,
+                    removed,
                     folder,
                     status: combined(&statuses),
                     changed: statuses.len(),

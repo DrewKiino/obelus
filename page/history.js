@@ -39,11 +39,36 @@ const state = {
   pickedBranch: null,
   beforeChosen: new Map(),
   switchBranch: () => false,
+  showLoading: () => {},
   drawQueued: false,
 };
+const keptHistories = new Map();
+const keptFields = ["pages", "total", "lanes", "head", "branch", "upstream", "ownCommits", "firstPage", "marks"];
 
 export function whenBranchTapped(switchBranch) {
   state.switchBranch = switchBranch;
+}
+
+export function whenHistoryLoading(showLoading) {
+  state.showLoading = showLoading;
+}
+
+export function forgetHistories(liveIds) {
+  for (const id of keptHistories.keys()) if (!liveIds.has(id)) keptHistories.delete(id);
+}
+
+function keepHistory() {
+  if (!state.watch) return;
+  const kept = Object.fromEntries(keptFields.map((field) => [field, state[field]]));
+  keptHistories.set(state.watch.id, { ...kept, scrollTop: historyList.scrollTop });
+}
+
+function restoreHistory(id) {
+  const kept = keptHistories.get(id);
+  if (!kept) return false;
+  for (const field of keptFields) state[field] = kept[field];
+  historyList.scrollTop = kept.scrollTop;
+  return true;
 }
 
 function localName(chip) {
@@ -114,10 +139,10 @@ function pageOf(index) {
 
 async function loadPage(page) {
   const watch = state.watch;
+  const pages = state.pages;
   const loaded = await (await answer(`api/history?${query({ id: watch.id, from: page * pageSize, count: pageSize })}`)).json();
-  if (state.watch?.id !== watch.id) return [];
-  state.pages.set(page, loaded.commits);
-  queueDraw();
+  pages.set(page, loaded.commits);
+  if (state.watch?.id === watch.id) queueDraw();
   return loaded.commits;
 }
 
@@ -379,6 +404,11 @@ function renderSettings() {
 }
 
 function openSettings(open) {
+  if (open) {
+    const box = settingsButton.getBoundingClientRect();
+    settingsMenu.style.left = `${box.left}px`;
+    settingsMenu.style.top = `${box.bottom + 4}px`;
+  }
   settingsMenu.hidden = !open;
   settingsButton.setAttribute("aria-expanded", String(open));
 }
@@ -412,6 +442,7 @@ function selectionFrom(comparison) {
 
 export async function showHistory(watch) {
   const changedWatch = state.watch?.id !== watch?.id;
+  if (changedWatch) keepHistory();
   state.watch = watch;
   if (!watch) {
     state.pages = new Map();
@@ -419,17 +450,33 @@ export async function showHistory(watch) {
     queueDraw();
     return;
   }
+  let restored = false;
   if (changedWatch) {
     clearPicks();
     showProblem("");
-    historyList.scrollTop = 0;
+    restored = restoreHistory(watch.id);
+    if (!restored) {
+      state.pages = new Map();
+      state.total = 0;
+      state.firstPage = "";
+      historyList.scrollTop = 0;
+    }
+    queueDraw();
   }
-  const [firstPage, marks] = await Promise.all([
-    answer(`api/history?${query({ id: watch.id, from: 0, count: pageSize })}`).then((response) => response.text()),
-    answer(`api/marks?${query({ id: watch.id })}`).then((response) => response.json()).catch(() => null),
-  ]);
+  const shownEmpty = changedWatch && !restored;
+  if (shownEmpty) state.showLoading(watch.id, true);
+  let firstPage;
+  let marks;
+  try {
+    [firstPage, marks] = await Promise.all([
+      answer(`api/history?${query({ id: watch.id, from: 0, count: pageSize })}`).then((response) => response.text()),
+      answer(`api/marks?${query({ id: watch.id })}`).then((response) => response.json()).catch(() => null),
+    ]);
+  } finally {
+    if (shownEmpty) state.showLoading(watch.id, false);
+  }
   if (state.watch?.id !== watch.id) return;
-  if (changedWatch || firstPage !== state.firstPage) {
+  if (firstPage !== state.firstPage) {
     const loaded = JSON.parse(firstPage);
     state.firstPage = firstPage;
     state.pages = new Map([[0, loaded.commits]]);

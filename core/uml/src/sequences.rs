@@ -61,6 +61,10 @@ pub struct Component {
     pub changed: usize,
     #[serde(default)]
     pub lines: usize,
+    #[serde(default)]
+    pub added: usize,
+    #[serde(default)]
+    pub removed: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

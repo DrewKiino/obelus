@@ -1,9 +1,12 @@
-const defaultLayout = "branches|history|files|*diffs,map";
+const defaultLayout = "history|files|*diffs,map";
 const mostPanes = 4;
 const fillingPanels = new Set(["diffs", "map"]);
 const fixedWidth = "15%";
+const retiredPanel = "branches";
 const edgeShare = 0.3;
-const keptScrolls = [".branch-list", ".history-list", ".change-tree", ".files"];
+const keptScrolls = [".history-list", ".change-tree", ".files"];
+const narrowestPane = 120;
+const narrowestFill = 200;
 
 const holder = document.querySelector(".panels");
 const panels = new Map([...holder.querySelectorAll(".panel")].map((panel) => [panel.dataset.panel, panel]));
@@ -15,17 +18,29 @@ rail.className = "rail";
 
 let layout = [];
 let dragged = null;
+let sizes = new Map();
+let resizing = null;
+let busyPanels = new Set();
+const accessories = new Map([...panels].flatMap(([name, panel]) => {
+  const accessory = panel.querySelector(".pane-tab-accessory");
+  return accessory ? [[name, accessory]] : [];
+}));
+const tabSizer = new ResizeObserver((entries) => {
+  const strips = new Set(entries.map((entry) => entry.target.closest(".pane-tabs")).filter(Boolean));
+  for (const strip of strips) fitTabs(strip);
+});
 let saveLayout = () => {};
+let saveSizes = () => {};
 let panelShown = () => {};
 
 function parsed(text) {
   if (!text) return null;
   const groups = text.split("|").map((pane) => {
-    const names = pane.split(",");
+    const names = pane.split(",").filter((name) => name.replace(/^\*/, "") !== retiredPanel);
     const marked = names.find((name) => name.startsWith("*"));
     const tabs = names.map((name) => name.replace(/^\*/, ""));
     return { tabs, active: marked ? marked.slice(1) : tabs[0] };
-  });
+  }).filter((group) => group.tabs.length > 0);
   const named = groups.flatMap((group) => group.tabs);
   const complete = named.length === panels.size && named.every((name) => panels.has(name)) && new Set(named).size === named.length;
   return complete && groups.length <= mostPanes ? groups : null;
@@ -41,19 +56,70 @@ function scrollsOf() {
   return keptScrolls.flatMap((selector) => [...holder.querySelectorAll(selector)].map((element) => [element, element.scrollTop]));
 }
 
+function fills(group) {
+  return group.tabs.some((tab) => fillingPanels.has(tab));
+}
+
+function sizeKey(group) {
+  return group.tabs[0];
+}
+
 function paneWidth(group) {
-  return group.tabs.some((tab) => fillingPanels.has(tab)) ? "1 1 0" : `0 0 ${fixedWidth}`;
+  const width = sizes.get(sizeKey(group));
+  if (width) return `0 0 ${width}px`;
+  return fills(group) ? "1 1 0" : `0 0 ${fixedWidth}`;
+}
+
+function parsedSizes(text) {
+  const entries = (text || "").split(",").map((entry) => entry.split(":"))
+    .filter(([name, width]) => panels.has(name) && Number(width) > 0)
+    .map(([name, width]) => [name, Number(width)]);
+  return new Map(entries);
+}
+
+function writtenSizes() {
+  return [...sizes].map(([name, width]) => `${name}:${width}`).join(",");
+}
+
+function dividerAfter(index) {
+  const divider = document.createElement("div");
+  divider.className = "pane-divider";
+  divider.dataset.index = String(index);
+  return divider;
+}
+
+function sizedIndexAt(dividerIndex) {
+  const left = layout[dividerIndex];
+  const right = layout[dividerIndex + 1];
+  return fills(left) && !fills(right) ? dividerIndex + 1 : dividerIndex;
 }
 
 function tabOf(group, tab) {
-  const button = document.createElement("button");
-  button.type = "button";
+  const button = document.createElement("div");
+  button.setAttribute("role", "tab");
+  button.tabIndex = 0;
   button.className = "pane-tab" + (tab === group.active ? " is-active" : "");
   button.draggable = true;
   button.dataset.panel = tab;
-  button.textContent = panels.get(tab).dataset.title;
+  const title = document.createElement("span");
+  title.textContent = panels.get(tab).dataset.title;
+  button.append(title);
+  const accessory = accessories.get(tab);
+  if (accessory) button.append(accessory);
+  button.classList.toggle("is-busy", busyPanels.has(tab));
   button.addEventListener("dragend", endDrag);
+  tabSizer.observe(button);
   return button;
+}
+
+function fitTabs(strip) {
+  const tabs = [...strip.children];
+  if (!tabs.length) return;
+  const style = getComputedStyle(strip);
+  const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const gaps = parseFloat(style.columnGap || "0") * (tabs.length - 1);
+  const tabsWidth = tabs.reduce((total, tab) => total + tab.getBoundingClientRect().width, 0);
+  strip.closest(".pane").style.minWidth = `${Math.ceil(tabsWidth + gaps + padding)}px`;
 }
 
 function endDrag() {
@@ -64,6 +130,7 @@ function endDrag() {
 
 function render() {
   const scrolls = scrollsOf();
+  tabSizer.disconnect();
   const panes = layout.map((group, index) => {
     const pane = document.createElement("div");
     pane.className = "pane";
@@ -82,7 +149,12 @@ function render() {
     pane.append(strip, body);
     return pane;
   });
-  holder.replaceChildren(hint, rail, ...panes);
+  if (!panes.some((pane) => pane.style.flexGrow === "1")) {
+    const growing = layout.findLastIndex(fills);
+    panes[growing >= 0 ? growing : panes.length - 1].style.flex = "1 1 0";
+  }
+  const panesAndDividers = panes.flatMap((pane, index) => (index < panes.length - 1 ? [pane, dividerAfter(index)] : [pane]));
+  holder.replaceChildren(hint, rail, ...panesAndDividers);
   for (const [element, top] of scrolls) element.scrollTop = top;
   for (const group of layout) panelShown(group.active);
 }
@@ -152,7 +224,7 @@ function showHint(target) {
 
 holder.addEventListener("click", (event) => {
   const tab = event.target.closest(".pane-tab");
-  if (!tab) return;
+  if (!tab || event.target.closest(".pane-tab-accessory")) return;
   const group = layout[Number(tab.closest(".pane").dataset.index)];
   if (group.active === tab.dataset.panel) return;
   changed(layout.map((each) => (each === group ? { tabs: each.tabs, active: tab.dataset.panel } : each)));
@@ -189,9 +261,71 @@ holder.addEventListener("drop", (event) => {
   if (target) changed(moved(panel, target));
 });
 
+holder.addEventListener("pointerdown", (event) => {
+  const divider = event.target.closest(".pane-divider");
+  if (!divider || event.button !== 0) return;
+  event.preventDefault();
+  const index = sizedIndexAt(Number(divider.dataset.index));
+  const pane = holder.querySelector(`.pane[data-index="${index}"]`);
+  const othersWidth = [...holder.querySelectorAll(".pane")]
+    .filter((other) => other !== pane)
+    .reduce((total, other) => total + (fills(layout[Number(other.dataset.index)]) ? narrowestFill : narrowestPane), 0);
+  resizing = {
+    pane,
+    key: sizeKey(layout[index]),
+    growsRight: index === Number(divider.dataset.index),
+    fromX: event.clientX,
+    fromWidth: pane.getBoundingClientRect().width,
+    widest: holder.getBoundingClientRect().width - rail.getBoundingClientRect().width - othersWidth,
+    width: null
+  };
+  divider.setPointerCapture(event.pointerId);
+  divider.classList.add("is-resizing");
+  document.body.classList.add("is-resizing-pane");
+});
+
+holder.addEventListener("pointermove", (event) => {
+  if (!resizing) return;
+  const delta = event.clientX - resizing.fromX;
+  const wanted = resizing.fromWidth + (resizing.growsRight ? delta : -delta);
+  resizing.width = Math.round(Math.max(narrowestPane, Math.min(resizing.widest, wanted)));
+  resizing.pane.style.flex = `0 0 ${resizing.width}px`;
+});
+
+function endResize(event) {
+  if (!resizing) return;
+  const { key, width } = resizing;
+  resizing = null;
+  event.target.closest?.(".pane-divider")?.classList.remove("is-resizing");
+  document.body.classList.remove("is-resizing-pane");
+  if (width === null) return;
+  sizes.set(key, width);
+  render();
+  saveSizes(writtenSizes());
+}
+
+holder.addEventListener("pointerup", endResize);
+holder.addEventListener("pointercancel", endResize);
+
+holder.addEventListener("dblclick", (event) => {
+  const divider = event.target.closest(".pane-divider");
+  if (!divider) return;
+  const key = sizeKey(layout[sizedIndexAt(Number(divider.dataset.index))]);
+  if (!sizes.delete(key)) return;
+  render();
+  saveSizes(writtenSizes());
+});
+
+export function showBusy(panelNames) {
+  busyPanels = new Set(panelNames);
+  for (const tab of holder.querySelectorAll(".pane-tab")) tab.classList.toggle("is-busy", busyPanels.has(tab.dataset.panel));
+}
+
 export function startPanes(saved, { save, shown }) {
-  saveLayout = save;
+  saveLayout = save.layout;
+  saveSizes = save.sizes;
   panelShown = shown;
-  layout = parsed(saved) || parsed(defaultLayout);
+  layout = parsed(saved.layout) || parsed(defaultLayout);
+  sizes = parsedSizes(saved.sizes);
   render();
 }
