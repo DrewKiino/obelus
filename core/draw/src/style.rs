@@ -1,14 +1,24 @@
+use std::sync::LazyLock;
+
+use super::palette::{CHANGED, NEW, REMOVED, on_white};
 use uml::sequences::Status;
 
 pub(super) const NOTE_BACKGROUND: &str = "#FFFFFF";
 const MUTE: &str = "#5D646C";
 const BRAND: &str = "#E3722D";
-const NEW: &str = "#197037";
-const CHANGED: &str = "#D97706";
 const MOVED: &str = "#48687D";
-const REMOVED: &str = "#D2291F";
+const BOX_FILL_SHARE: f64 = 0.05;
 
-pub(super) const LIGHT_THEME_CSS: &str = concat!(
+pub(super) static LIGHT_THEME_CSS: LazyLock<String> = LazyLock::new(|| {
+    LIGHT_THEME_TEMPLATE
+        .replace("@new-fill", &on_white(NEW, BOX_FILL_SHARE))
+        .replace("@chg-fill", &on_white(CHANGED, BOX_FILL_SHARE))
+        .replace("@new", NEW)
+        .replace("@chg", CHANGED)
+        .replace("@del", REMOVED)
+});
+
+const LIGHT_THEME_TEMPLATE: &str = concat!(
     "svg{font-family:Geist,system-ui,sans-serif}",
     ".lane text{font-size:13px;font-weight:700;fill:#11171D}",
     ".cf rect{fill:#11171D;fill-opacity:0.03;stroke:#C9CDD2;stroke-width:1;stroke-dasharray:5 4}",
@@ -16,16 +26,16 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".bx rect{stroke-width:1.2}",
     ".bx text{font-size:12.5px;font-weight:600;fill:#11171D;text-anchor:middle}",
     ".bx text.m{font-size:11.5px;font-weight:400;fill:#5D646C}",
-    ".bx text.m .pa{font-weight:600;fill:#197037}.bx text.m .pr{font-weight:600;fill:#D2291F}",
-    ".bx.new rect{fill:#F6FBF8;stroke:#197037}",
-    ".bx.chg rect{fill:#FFFBF0;stroke:#D97706}",
+    ".bx text.m .pa{font-weight:600;fill:@new}.bx text.m .pr{font-weight:600;fill:@del}",
+    ".bx.new rect{fill:@new-fill;stroke:@new}",
+    ".bx.chg rect{fill:@chg-fill;stroke:@chg}",
     ".bx.mov rect{fill:#DFECF4;stroke:#48687D}",
-    ".bx.del rect{fill:none;stroke:#D2291F}",
+    ".bx.del rect{fill:none;stroke:@del}",
     ".bx.same rect{fill:#EEF0F3;stroke:#E1E3E6}",
     ".bx.out rect{fill:none;stroke:#5D646C;stroke-dasharray:4 3}",
     ".bx.key rect{stroke:#11171D;stroke-width:2.4}",
-    ".bx.new rect.tn{fill:#197037}.bx.chg rect.tn{fill:#D97706}.bx.mov rect.tn{fill:#48687D}",
-    ".bx.del rect.tn{fill:#D2291F}.bx.same rect.tn{fill:#5D646C}.bx.out rect.tn{fill:none}",
+    ".bx.new rect.tn{fill:@new}.bx.chg rect.tn{fill:@chg}.bx.mov rect.tn{fill:#48687D}",
+    ".bx.del rect.tn{fill:@del}.bx.same rect.tn{fill:#5D646C}.bx.out rect.tn{fill:none}",
     ".ar{stroke:#5D646C;stroke-width:1.3;fill:none}",
     ".ar.dash{stroke-dasharray:5 4}",
     ".ak{stroke:#E3722D;stroke-width:2;fill:none}",
@@ -39,31 +49,31 @@ pub(super) const LIGHT_THEME_CSS: &str = concat!(
     ".lt{font-size:12.5px;font-weight:700;fill:#11171D}",
     ".bl{font-size:12px;fill:#11171D}",
     ".sm{stroke-width:1.6;fill:none}",
-    ".sm.new{stroke:#197037}.sm.chg{stroke:#D97706}.sm.mov{stroke:#48687D}",
-    ".sm.del{stroke:#D2291F;stroke-dasharray:2 3}.sm.same,.sm.out{stroke:#5D646C}",
+    ".sm.new{stroke:@new}.sm.chg{stroke:@chg}.sm.mov{stroke:#48687D}",
+    ".sm.del{stroke:@del;stroke-dasharray:2 3}.sm.same,.sm.out{stroke:#5D646C}",
     ".sm.ret{stroke-dasharray:6 4}",
     ".sl{font-size:12px;paint-order:stroke;stroke:#FFFFFF;stroke-width:5px;stroke-linejoin:round}",
-    ".sl.new{fill:#197037}.sl.chg{fill:#D97706}.sl.mov{fill:#48687D}.sl.del{fill:#D2291F}",
-    ".strike{stroke:#D2291F;stroke-width:1.4}.sl.same,.sl.out{fill:#11171D}",
+    ".sl.new{fill:@new}.sl.chg{fill:@chg}.sl.mov{fill:#48687D}.sl.del{fill:@del}",
+    ".strike{stroke:@del;stroke-width:1.4}.sl.same,.sl.out{fill:#11171D}",
     ".sl.key{font-weight:700}",
     ".sr{font-size:11px;fill:#4371C8;paint-order:stroke;stroke:#FFFFFF;stroke-width:5px;stroke-linejoin:round}",
     ".sr .via{fill:#5D646C}",
-    ".dot{fill:#5D646C}.dot.new{fill:#197037}",
+    ".dot{fill:#5D646C}.dot.new{fill:@new}",
     ".ll{stroke:#E1E3E6;stroke-dasharray:4 4}",
     ".frm rect,.frm path{fill:none;stroke:#5D646C;stroke-width:1}",
     ".els{stroke:#5D646C;stroke-dasharray:4 3}",
     ".ft{font-size:11px;font-weight:700;fill:#11171D}",
     ".fgd{font-size:11.5px;fill:#3B424A}",
     ".nt rect{fill:#EEF0F3;stroke:#E1E3E6}.nt text{font-size:12px;fill:#11171D}",
-    ".nt.new rect{stroke:#197037}.nt.mov rect{stroke:#48687D}",
+    ".nt.new rect{stroke:@new}.nt.mov rect{stroke:#48687D}",
     ".nt text.sr{font-size:11px;fill:#4371C8}",
     ".lit{font-family:'Geist Mono',ui-monospace,monospace;font-size:0.94em}",
     ".fc{fill:#EEF0F3;stroke:#E1E3E6;stroke-width:1.2}.fc.s1{fill:#FFF6F2;stroke:#E3722D}.fc.s4{stroke:#3B424A}",
     ".cp rect{stroke-width:1}.cp text{font-size:12px}",
-    ".cp.new rect{fill:#F6FBF8;stroke:#197037}.cp.new text{fill:#197037}",
-    ".cp.chg rect{fill:#FFFBF0;stroke:#D97706}.cp.chg text{fill:#D97706}",
+    ".cp.new rect{fill:@new-fill;stroke:@new}.cp.new text{fill:@new}",
+    ".cp.chg rect{fill:@chg-fill;stroke:@chg}.cp.chg text{fill:@chg}",
     ".cp.mov rect{fill:#DFECF4;stroke:#48687D}.cp.mov text{fill:#48687D}",
-    ".cp.del rect{fill:none;stroke:#D2291F}.cp.del text{fill:#D2291F}",
+    ".cp.del rect{fill:none;stroke:@del}.cp.del text{fill:@del}",
     ".cp.same rect{fill:#EEF0F3;stroke:#E1E3E6}.cp.same text{fill:#5D646C}",
     ".cp.out rect{fill:none;stroke:#5D646C;stroke-dasharray:3 2}.cp.out text{fill:#5D646C}",
     ".cp.key rect{fill:none;stroke:#11171D;stroke-width:2}.cp.key text{fill:#11171D}",

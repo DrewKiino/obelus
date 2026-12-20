@@ -13,16 +13,13 @@
   --strip-inset: 8px;
   --file-header-height: 36px;
   --status-height: 26px;
-  --new: #197037;
-  --changed: #D97706;
-  --removed: #d2291f;
   --tree-row-height: 24px;
   --tree-indent: 10px;
   --review-bar-height: 36px;
-  --added-row: #edf7f0;
-  --removed-row: #fcefee;
-  --added-mark: #b9e2c6;
-  --removed-mark: #f5c2be;
+  --added-row: color-mix(in srgb, var(--new) 8%, white);
+  --removed-row: color-mix(in srgb, var(--removed) 8%, white);
+  --added-mark: color-mix(in srgb, var(--new) 28%, white);
+  --removed-mark: color-mix(in srgb, var(--removed) 28%, white);
   --hunk-row: #eef1f6;
   --minimap-width: 72px;
   --token-keyword: #cf222e;
@@ -103,8 +100,8 @@ body.is-dragging-pane .pane { cursor: grabbing; }
 .history-row:hover { background: rgba(0, 0, 0, 0.035); }
 .history-row.is-first-other::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--border); }
 .history-row.is-newer { background: rgba(45, 91, 215, 0.10); box-shadow: inset 3px 0 0 var(--accent); }
-.history-row.is-older { background: rgba(217, 119, 6, 0.12); box-shadow: inset 3px 0 0 var(--changed); }
-.history-row.is-skipped { background: rgba(210, 41, 31, 0.08); box-shadow: inset 3px 0 0 var(--removed); }
+.history-row.is-older { background: color-mix(in srgb, var(--changed) 12%, transparent); box-shadow: inset 3px 0 0 var(--changed); }
+.history-row.is-skipped { background: color-mix(in srgb, var(--removed) 8%, transparent); box-shadow: inset 3px 0 0 var(--removed); }
 .history-row.is-skipped .history-subject { text-decoration: line-through; }
 .history-row.is-picked { box-shadow: inset 0 0 0 1px var(--accent); }
 .history-row.is-off-head .history-subject { color: var(--subtle); }

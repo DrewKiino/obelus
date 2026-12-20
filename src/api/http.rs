@@ -179,6 +179,12 @@ fn handle(page: &Page, stream: TcpStream) {
             "text/css; charset=utf-8",
             draw::font_faces_css().as_bytes(),
         ),
+        ("GET", "/palette.css") => respond(
+            stream,
+            "200 OK",
+            "text/css; charset=utf-8",
+            draw::palette_css().as_bytes(),
+        ),
         ("GET", "/api/watches") => match serde_json::to_vec(&page.watching.shown()) {
             Ok(body) => respond(stream, "200 OK", "application/json", &body),
             Err(error) => refuse(stream, "500 Internal Server Error", &error.to_string()),

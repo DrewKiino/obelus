@@ -1,6 +1,7 @@
 mod canvas;
 mod components;
 mod overview;
+mod palette;
 mod sequence;
 mod style;
 mod text;
@@ -10,6 +11,7 @@ use base64::engine::general_purpose::STANDARD;
 use indexmap::IndexSet;
 
 use canvas::{Anchor, Canvas, TextAt, n};
+pub use palette::palette_css;
 use style::{LEGEND_ORDER, NOTE_BACKGROUND, status_class, status_word};
 use text::{Weight, esc, esc_attr, rich, rich_width, sans_width};
 
@@ -279,7 +281,7 @@ fn page(parts: &[(String, Drawn)], fonts: Fonts) -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\
          <style>{faces}{}{PAGE_TITLE_CSS}</style><rect width=\"{w}\" height=\"{h}\" fill=\"{NOTE_BACKGROUND}\"/>\
          <defs>{}{}</defs>{body}</svg>",
-        style::LIGHT_THEME_CSS,
+        *style::LIGHT_THEME_CSS,
         style::overview_markers(),
         style::sequence_markers()
     )
