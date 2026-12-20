@@ -12,7 +12,6 @@ use crate::api::{client, mcp};
 use crate::common::paths::Paths;
 use crate::infra::git::GitRepo;
 use crate::infra::language::LanguageServers;
-use crate::service::serve_service;
 
 fn asked(paths: &Paths, tool: &str, arguments: Value) -> Result<String, String> {
     let reply = client::call(paths, tool, arguments)?;
@@ -111,8 +110,7 @@ pub fn watch(paths: &Paths, folder: &str, comparison: &Comparison) -> Result<(),
         START_WATCHING,
         json!({"folder": folder.to_string_lossy(), "comparison": comparison}),
     )?)?;
-    emit(&started_line(&started))?;
-    emit(&client::url(paths)?)
+    emit(&started_line(&started))
 }
 
 pub fn set_diff(paths: &Paths, id: &str, comparison: &Comparison) -> Result<(), String> {
@@ -150,7 +148,7 @@ pub fn watches(paths: &Paths) -> Result<(), String> {
             state_of(watch)
         ))?;
     }
-    emit(&client::url(paths)?)
+    Ok(())
 }
 
 pub fn read(paths: &Paths, id: &str) -> Result<(), String> {
@@ -162,10 +160,9 @@ pub fn unwatch(paths: &Paths, id: &str) -> Result<(), String> {
 }
 
 const USAGE: &str = "usage:
-  obelus serve [--port <port>]                 run the engine and print the page's URL
   obelus watch <folder> [<comparison>]         start watching a git checkout
   obelus diff <id> <comparison>                set which changes a watch counts
-  obelus watches                               list watches and the page's URL
+  obelus watches                               list watches
   obelus read <id>                            print a watch's changes and change map as JSON
   obelus unwatch <id>                          stop a watch
   obelus graph <folder> <out> [<comparison>]   write changes.json and change-map.svg once
@@ -209,16 +206,10 @@ fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String>
     Ok(())
 }
 
-fn port_of(text: &str) -> Result<u16, String> {
-    text.parse().map_err(|_| format!("{text} is not a port"))
-}
-
 pub fn run(arguments: &[String]) -> Result<(), String> {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["graph", folder, out, comparison @ ..] => graph(folder, out, &comparison_of(comparison)?),
-        ["serve"] => serve_service::run(serve_service::DEFAULT_PORT),
-        ["serve", "--port", port] => serve_service::run(port_of(port)?),
         ["mcp"] => mcp::run(Paths::from_home()?),
         ["watch", folder, comparison @ ..] => {
             watch(&Paths::from_home()?, folder, &comparison_of(comparison)?)

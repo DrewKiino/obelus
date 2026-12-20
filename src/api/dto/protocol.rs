@@ -7,6 +7,7 @@ pub const STOP_WATCHING: &str = "stop_watching";
 pub const SET_DIFF: &str = "set_diff";
 pub const READ_CHANGES: &str = "read_changes";
 pub const LIST_WATCHES: &str = "list_watches";
+pub const SHOW_WINDOW: &str = "show_window";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ToolCall {
@@ -31,7 +32,7 @@ impl ToolReply {
 }
 
 pub fn instructions() -> &'static str {
-    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them on a page the user opens from `obelus serve`. Read the changes as JSON to see which files changed and which folders call which."
+    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them in the Obelus app. Read the changes as JSON to see which files changed and which folders call which."
 }
 
 fn comparison_schema() -> Value {

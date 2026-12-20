@@ -8,6 +8,7 @@
   --accent: #2d5bd7;
   --failed: #b3261e;
   --branch-tabs-height: 34px;
+  --window-buttons-room: 84px;
   --pane-tabs-height: 30px;
   --pane-tab-height: 24px;
   --strip-inset: 8px;
@@ -61,9 +62,8 @@ body.is-resizing-pane .pane-body { pointer-events: none; }
 .drop-hint[hidden] { display: none; }
 body.is-dragging-pane .pane-body { pointer-events: none; }
 body.is-dragging-pane .pane { cursor: grabbing; }
-.branch-tabs { flex: none; box-sizing: border-box; height: var(--branch-tabs-height); display: flex; align-items: center; gap: 4px; padding: 0 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--chrome); border-bottom: 1px solid var(--border); }
+.branch-tabs { flex: none; box-sizing: border-box; height: var(--branch-tabs-height); display: flex; align-items: center; gap: 4px; padding: 0 6px 0 var(--window-buttons-room); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--chrome); border-bottom: 1px solid var(--border); }
 .branch-tabs::-webkit-scrollbar { display: none; }
-.branch-tabs:empty { display: none; }
 .branch-tab { flex: none; box-sizing: border-box; height: 26px; max-width: 320px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-radius: 6px; color: var(--subtle); white-space: nowrap; cursor: default; }
 .branch-tab:hover { background: rgba(0, 0, 0, 0.05); color: var(--text); }
 .branch-tab.is-active { background: var(--raised); box-shadow: 0 0 0 1px var(--border); color: var(--text); }

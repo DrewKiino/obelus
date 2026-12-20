@@ -1,3 +1,4 @@
+import { call, callJson } from "./engine.js";
 const rowHeight = 44;
 const pageSize = 200;
 const overscanRows = 8;
@@ -80,16 +81,6 @@ const textAfter = (column) => laneX(column) + textGap + laneGap / 2;
 const graphWidth = () => textAfter(Math.max(state.lanes, 1) - 1);
 const edgeColumns = (edges) => edges.flatMap((edge) => [edge.fromColumn, edge.toColumn]);
 
-async function answer(path, options) {
-  const response = await fetch(path, options);
-  if (!response.ok) throw new Error(await response.text());
-  return response;
-}
-
-function query(parameters) {
-  return Object.entries(parameters).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
-}
-
 function ago(seconds) {
   const elapsed = Math.max(0, Date.now() / 1000 - seconds);
   const spans = [[year, "year"], [month, "month"], [day, "day"], [hour, "hour"], [minute, "minute"]];
@@ -140,7 +131,7 @@ function pageOf(index) {
 async function loadPage(page) {
   const watch = state.watch;
   const pages = state.pages;
-  const loaded = await (await answer(`api/history?${query({ id: watch.id, from: page * pageSize, count: pageSize })}`)).json();
+  const loaded = await callJson("history", { id: watch.id, from: page * pageSize, count: pageSize });
   pages.set(page, loaded.commits);
   if (state.watch?.id === watch.id) queueDraw();
   return loaded.commits;
@@ -277,7 +268,7 @@ function showProblem(text) {
 
 async function setDiff(comparison) {
   try {
-    await answer(`api/set_diff?${query({ id: state.watch.id, comparison: JSON.stringify(comparison) })}`, { method: "POST" });
+    await call("set_diff", { id: state.watch.id, comparison });
     showProblem("");
   } catch (error) {
     showProblem(error.message);
@@ -469,8 +460,8 @@ export async function showHistory(watch) {
   let marks;
   try {
     [firstPage, marks] = await Promise.all([
-      answer(`api/history?${query({ id: watch.id, from: 0, count: pageSize })}`).then((response) => response.text()),
-      answer(`api/marks?${query({ id: watch.id })}`).then((response) => response.json()).catch(() => null),
+      call("history", { id: watch.id, from: 0, count: pageSize }),
+      callJson("marks", { id: watch.id }).catch(() => null),
     ]);
   } finally {
     if (shownEmpty) state.showLoading(watch.id, false);

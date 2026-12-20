@@ -27,14 +27,6 @@ impl Paths {
         self.folder.join("watches.db")
     }
 
-    pub fn key(&self) -> PathBuf {
-        self.folder.join("page.key")
-    }
-
-    pub fn url(&self) -> PathBuf {
-        self.folder.join("serve.url")
-    }
-
     pub fn pid(&self) -> PathBuf {
         self.folder.join("serve.pid")
     }

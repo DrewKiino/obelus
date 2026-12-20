@@ -12,6 +12,9 @@ license = "MIT"
 name = "obelus"
 path = "src/main.rs"
 
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
 [dependencies]
 diff = { path = "core/diff" }
 draw = { path = "core/draw" }
@@ -21,6 +24,8 @@ percent-encoding = "2"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-window-state = "2"
 tree-sitter = "0.27.3"
 tree-sitter-bash = "0.25.1"
 tree-sitter-css = "0.25.0"

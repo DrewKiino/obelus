@@ -1,15 +1,6 @@
 import { forgetHistories, showHistory, whenBranchTapped, whenHistoryLoading } from "./history.js";
 import { showBusy, startPanes } from "./panes.js";
-
-async function api(path, options) {
-  const response = await fetch(path, options);
-  if (!response.ok) throw new Error(await response.text());
-  return response;
-}
-
-function query(parameters) {
-  return Object.entries(parameters).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
-}
+import { call, callJson, whenChanged } from "./engine.js";
 
 const zoomLevels = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
 const minimumZoom = zoomLevels[0];
@@ -358,7 +349,7 @@ function fileHeader(file) {
 }
 
 async function changeMapOf(watchId) {
-  return (await api(`api/change_map?${query({ id: watchId, boxes: changeMap.boxes })}`)).text();
+  return call("change_map", { id: watchId, boxes: changeMap.boxes });
 }
 
 function createSection(watchId, file) {
@@ -620,7 +611,7 @@ async function loadDiff(section, watch) {
   section.diffVersion = version;
   countLoading("diffs", watch.id, 1);
   try {
-    const diff = await (await api(`api/diff?${query({ id: watch.id, file: section.file })}`)).json();
+    const diff = await callJson("diff", { id: watch.id, file: section.file });
     if (section.diffVersion !== version) return;
     section.diff = diff;
     placeDiff(section);
@@ -747,7 +738,7 @@ treeSortMenu.addEventListener("click", async (event) => {
   shown.sort = item.dataset.sort;
   renderSort();
   await refresh();
-  await api(`api/settings?${query({ key: "file_sort", value: shown.sort })}`, { method: "POST" });
+  await call("set_setting", { key: "file_sort", value: shown.sort });
 });
 
 document.addEventListener("click", (event) => {
@@ -852,7 +843,7 @@ for (const button of diffViewButtons) {
     for (const section of shown.sections.values()) placeDiff(section);
     if (top) list.scrollTop = top.offsetTop;
     paintFind();
-    api(`api/settings?${query({ key: "diff_view", value: shown.diffView })}`, { method: "POST" }).catch(() => {});
+    call("set_setting", { key: "diff_view", value: shown.diffView }).catch(() => {});
   });
 }
 
@@ -1232,7 +1223,7 @@ for (const button of mapBoxButtons) {
     if (button.dataset.boxes === changeMap.boxes) return;
     changeMap.boxes = button.dataset.boxes;
     renderMapBoxes();
-    api(`api/settings?${query({ key: "map_boxes", value: changeMap.boxes })}`, { method: "POST" }).catch(() => {});
+    call("set_setting", { key: "map_boxes", value: changeMap.boxes }).catch(() => {});
     showChangeMap(activeWatch()).catch(() => {});
   });
 }
@@ -1630,9 +1621,7 @@ function placesOf(path, line, column) {
   if (!watch) return Promise.resolve(null);
   const key = `${watch.id}\n${watch.version}\n${path}\n${line}\n${column}`;
   if (!placesAsked.has(key)) {
-    placesAsked.set(key, api(`api/places?${query({ id: watch.id, file: path, line, column })}`)
-      .then((response) => response.json())
-      .catch(() => null));
+    placesAsked.set(key, callJson("places", { id: watch.id, file: path, line, column }).catch(() => null));
   }
   return placesAsked.get(key);
 }
@@ -1881,7 +1870,7 @@ async function openFileView(path) {
   if (!watch) return;
   if (!fileView.element) buildFileView();
   if (!(fileView.open && fileView.path === path)) {
-    const { lines, tokens } = await (await api(`api/file?${query({ id: watch.id, file: path })}`)).json();
+    const { lines, tokens } = await callJson("file", { id: watch.id, file: path });
     fileView.names.replaceChildren(...fileNames(path));
     fileView.body.replaceChildren(...lines.map((text, index) => {
       const row = document.createElement("div");
@@ -1918,7 +1907,7 @@ document.addEventListener("keydown", (event) => {
 
 async function refresh() {
   const ticket = ++shown.ticket;
-  const watches = await (await api("api/watches")).json();
+  const watches = await callJson("list_watches");
   if (ticket !== shown.ticket) return;
   shown.watches = watches;
   const ids = new Set(watches.map((watch) => watch.id));
@@ -1949,7 +1938,7 @@ branchTabs.addEventListener("click", async (event) => {
   const tab = event.target.closest(".branch-tab");
   if (!tab) return;
   if (event.target.closest(".branch-close")) {
-    await api(`api/stop?${query({ id: tab.dataset.id })}`, { method: "POST" });
+    await call("stop_watching", { id: tab.dataset.id });
     return;
   }
   if (tab.dataset.id === shown.activeId) return;
@@ -1972,8 +1961,8 @@ whenBranchTapped((branch) => {
 });
 
 scheduleMinimap();
-const savedSettings = await (await api("api/settings")).json();
-const saveSetting = (key) => (value) => api(`api/settings?${query({ key, value })}`, { method: "POST" }).catch(() => {});
+const savedSettings = await callJson("settings");
+const saveSetting = (key) => (value) => call("set_setting", { key, value }).catch(() => {});
 startPanes({ layout: savedSettings.pane_layout, sizes: savedSettings.pane_sizes }, {
   save: { layout: saveSetting("pane_layout"), sizes: saveSetting("pane_sizes") },
   shown: (panel) => {
@@ -1987,5 +1976,5 @@ if (mapBoxButtons.some((button) => button.dataset.boxes === savedSettings.map_bo
 renderMapBoxes();
 if (diffViewButtons.some((button) => button.dataset.view === savedSettings.diff_view)) shown.diffView = savedSettings.diff_view;
 renderDiffView();
-new EventSource("api/events").addEventListener("message", refresh);
+whenChanged(refresh);
 await refresh();

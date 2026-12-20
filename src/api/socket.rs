@@ -1,10 +1,11 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 
-use crate::api::calls::Engine;
+use serde_json::Value;
+
 use crate::api::dto::protocol::{ToolCall, ToolReply, decode, encode};
 
-fn serve_one(engine: &Engine, stream: UnixStream) {
+fn serve_one<A: Fn(&str, &Value) -> Result<String, String>>(answer: &A, stream: UnixStream) {
     let mut line = String::new();
     let Ok(reader) = stream.try_clone() else {
         return;
@@ -13,7 +14,7 @@ fn serve_one(engine: &Engine, stream: UnixStream) {
         return;
     }
     let reply = match decode::<ToolCall>(&line) {
-        Ok(call) => match engine.answer(&call.tool, &call.arguments) {
+        Ok(call) => match answer(&call.tool, &call.arguments) {
             Ok(text) => ToolReply::answered(text),
             Err(text) => ToolReply::refused(text),
         },
@@ -25,11 +26,15 @@ fn serve_one(engine: &Engine, stream: UnixStream) {
     }
 }
 
-pub fn listen(listener: UnixListener, engine: Engine) {
+pub fn listen<A>(listener: UnixListener, answer: A)
+where
+    A: Fn(&str, &Value) -> Result<String, String> + Send + Sync + 'static,
+{
+    let answer = std::sync::Arc::new(answer);
     std::thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
-            let engine = engine.clone();
-            std::thread::spawn(move || serve_one(&engine, stream));
+            let answer = answer.clone();
+            std::thread::spawn(move || serve_one(answer.as_ref(), stream));
         }
     });
 }

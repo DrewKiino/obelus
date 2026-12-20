@@ -1,0 +1,21 @@
+{
+  "productName": "Obelus",
+  "mainBinaryName": "Obelus",
+  "version": "0.1.0",
+  "identifier": "com.coconutestates.Obelus",
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "resources": { "icons/Assets.car": "Assets.car" },
+    "macOS": {
+      "minimumSystemVersion": "26.0",
+      "signingIdentity": "Apple Development: Andrew Aquino (LLF5B4MMM2)"
+    }
+  }
+}
