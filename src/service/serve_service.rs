@@ -4,6 +4,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 
+use crate::api::calls::Engine;
 use crate::api::events::Events;
 use crate::api::{http, socket};
 use crate::common::paths::Paths;
@@ -84,9 +85,10 @@ pub fn run(port: u16) -> Result<(), String> {
         },
     );
     watching.restore().map_err(|error| error.0)?;
-    socket::listen(control, watching.clone());
     let settings = Arc::new(SqliteSettings::open(&paths.store()).map_err(|error| error.0)?);
-    http::listen(page, key, watching.clone(), settings, events);
+    let engine = Engine { watching, settings };
+    socket::listen(control, engine.clone());
+    http::listen(page, key, engine, events);
     announce(&url)?;
     drop(start);
     loop {

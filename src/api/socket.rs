@@ -1,65 +1,10 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 
-use serde_json::Value;
+use crate::api::calls::Engine;
+use crate::api::dto::protocol::{ToolCall, ToolReply, decode, encode};
 
-use crate::api::dto::protocol::{
-    LIST_WATCHES, READ_CHANGES, SET_DIFF, START_WATCHING, STOP_WATCHING, ToolCall, ToolReply,
-    decode, encode,
-};
-use crate::service::watch_service::Watching;
-use uml::Comparison;
-
-fn text_argument<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String> {
-    arguments[name]
-        .as_str()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("{name} is required"))
-}
-
-fn comparison_argument(arguments: &Value) -> Result<Comparison, String> {
-    serde_json::from_value(arguments["comparison"].clone())
-        .map_err(|error| format!("comparison: {error}"))
-}
-
-fn answer(watching: &Watching, call: &ToolCall) -> Result<String, String> {
-    let arguments = &call.arguments;
-    match call.tool.as_str() {
-        START_WATCHING => {
-            let comparison = match arguments.get("comparison") {
-                None | Some(Value::Null) => Comparison::default(),
-                Some(_) => comparison_argument(arguments)?,
-            };
-            let started = watching
-                .start(text_argument(arguments, "folder")?, &comparison)
-                .map_err(|error| error.0)?;
-            serde_json::to_string_pretty(&started).map_err(|error| error.to_string())
-        }
-        SET_DIFF => {
-            let started = watching
-                .set_diff(
-                    text_argument(arguments, "id")?,
-                    &comparison_argument(arguments)?,
-                )
-                .map_err(|error| error.0)?;
-            serde_json::to_string_pretty(&started).map_err(|error| error.to_string())
-        }
-        STOP_WATCHING => {
-            let id = text_argument(arguments, "id")?;
-            watching.stop(id).map_err(|error| error.0)?;
-            Ok(format!("watch {id} stopped"))
-        }
-        READ_CHANGES => watching
-            .read_changes(text_argument(arguments, "id")?)
-            .map_err(|error| error.0),
-        LIST_WATCHES => {
-            serde_json::to_string_pretty(&watching.shown()).map_err(|error| error.to_string())
-        }
-        other => Err(format!("obelus has no tool named {other}")),
-    }
-}
-
-fn serve_one(watching: &Watching, stream: UnixStream) {
+fn serve_one(engine: &Engine, stream: UnixStream) {
     let mut line = String::new();
     let Ok(reader) = stream.try_clone() else {
         return;
@@ -68,7 +13,7 @@ fn serve_one(watching: &Watching, stream: UnixStream) {
         return;
     }
     let reply = match decode::<ToolCall>(&line) {
-        Ok(call) => match answer(watching, &call) {
+        Ok(call) => match engine.answer(&call.tool, &call.arguments) {
             Ok(text) => ToolReply::answered(text),
             Err(text) => ToolReply::refused(text),
         },
@@ -80,11 +25,11 @@ fn serve_one(watching: &Watching, stream: UnixStream) {
     }
 }
 
-pub fn listen(listener: UnixListener, watching: Watching) {
+pub fn listen(listener: UnixListener, engine: Engine) {
     std::thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
-            let watching = watching.clone();
-            std::thread::spawn(move || serve_one(&watching, stream));
+            let engine = engine.clone();
+            std::thread::spawn(move || serve_one(&engine, stream));
         }
     });
 }

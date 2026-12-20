@@ -3,12 +3,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
-use uml::{Comparison, PortError};
+use serde_json::Value;
 
+use crate::api::calls::{DRAW_CHANGE_MAP, Engine, SET_SETTING};
+use crate::api::dto::protocol::{LIST_WATCHES, STOP_WATCHING};
 use crate::api::events::Events;
-use crate::domain::settings;
-use crate::infra::settings::SqliteSettings;
-use crate::service::watch_service::Watching;
 
 const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/obelus.css");
@@ -16,7 +15,6 @@ const SCRIPT: &str = include_str!("../../page/obelus.js");
 const HISTORY_SCRIPT: &str = include_str!("../../page/history.js");
 const PANES_SCRIPT: &str = include_str!("../../page/panes.js");
 const ALLOWED_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
-const HISTORY_PAGE: usize = 200;
 
 struct Request {
     method: String,
@@ -25,21 +23,28 @@ struct Request {
     host: String,
 }
 
-impl Request {
-    fn parameter(&self, name: &str) -> Option<&str> {
-        self.query
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_str())
-    }
-}
-
 struct Page {
     key: String,
     port: u16,
-    watching: Watching,
-    settings: Arc<SqliteSettings>,
+    engine: Engine,
     events: Arc<Events>,
+}
+
+fn answer(page: &Page, stream: TcpStream, command: &str, request: &Request) {
+    let arguments: serde_json::Map<String, Value> = request
+        .query
+        .iter()
+        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+        .collect();
+    let content_type = if command == DRAW_CHANGE_MAP {
+        "image/svg+xml"
+    } else {
+        "application/json"
+    };
+    match page.engine.answer(command, &Value::Object(arguments)) {
+        Ok(text) => respond(stream, "200 OK", content_type, text.as_bytes()),
+        Err(message) => refuse(stream, "409 Conflict", &message),
+    }
 }
 
 fn decoded(text: &str) -> String {
@@ -185,148 +190,18 @@ fn handle(page: &Page, stream: TcpStream) {
             "text/css; charset=utf-8",
             draw::palette_css().as_bytes(),
         ),
-        ("GET", "/api/watches") => match serde_json::to_vec(&page.watching.shown()) {
-            Ok(body) => respond(stream, "200 OK", "application/json", &body),
-            Err(error) => refuse(stream, "500 Internal Server Error", &error.to_string()),
-        },
-        ("GET", "/api/diff") => {
-            let (Some(id), Some(file)) = (request.parameter("id"), request.parameter("file"))
-            else {
-                return refuse(stream, "400 Bad Request", "id and file are required");
-            };
-            match page.watching.diff(id, file) {
-                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("GET", "/api/places") => {
-            let (Some(id), Some(file), Some(line), Some(column)) = (
-                request.parameter("id"),
-                request.parameter("file"),
-                request.parameter("line").and_then(|line| line.parse().ok()),
-                request
-                    .parameter("column")
-                    .and_then(|column| column.parse().ok()),
-            ) else {
-                return refuse(
-                    stream,
-                    "400 Bad Request",
-                    "id, file, line and column are required",
-                );
-            };
-            match page.watching.places(id, file, line, column) {
-                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("GET", "/api/file") => {
-            let (Some(id), Some(file)) = (request.parameter("id"), request.parameter("file"))
-            else {
-                return refuse(stream, "400 Bad Request", "id and file are required");
-            };
-            match page.watching.file(id, file) {
-                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("GET", "/api/change_map") => {
-            let Some(id) = request.parameter("id") else {
-                return refuse(stream, "400 Bad Request", "id is required");
-            };
-            let changed_only = request.parameter("boxes") == Some(settings::CHANGED_BOXES);
-            match page.watching.change_map(id, changed_only) {
-                Ok(svg) => respond(stream, "200 OK", "image/svg+xml", svg.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("GET", "/api/history") => {
-            let Some(id) = request.parameter("id") else {
-                return refuse(stream, "400 Bad Request", "id is required");
-            };
-            let from = request
-                .parameter("from")
-                .and_then(|from| from.parse().ok())
-                .unwrap_or(0);
-            let count = request
-                .parameter("count")
-                .and_then(|count| count.parse().ok())
-                .unwrap_or(HISTORY_PAGE);
-            match page.watching.history(id, from, count) {
-                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("GET", "/api/marks") => {
-            let Some(id) = request.parameter("id") else {
-                return refuse(stream, "400 Bad Request", "id is required");
-            };
-            match page.watching.marks(id) {
-                Ok(json) => respond(stream, "200 OK", "application/json", json.as_bytes()),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("POST", "/api/set_diff") => {
-            let (Some(id), Some(comparison)) = (
-                request.parameter("id"),
-                request
-                    .parameter("comparison")
-                    .and_then(|comparison| serde_json::from_str::<Comparison>(comparison).ok()),
-            ) else {
-                return refuse(
-                    stream,
-                    "400 Bad Request",
-                    "id and a comparison in JSON are required",
-                );
-            };
-            match page.watching.set_diff(id, &comparison).and_then(|started| {
-                serde_json::to_vec(&started).map_err(|error| PortError(error.to_string()))
-            }) {
-                Ok(body) => respond(stream, "200 OK", "application/json", &body),
-                Err(error) => refuse(stream, "409 Conflict", &error.0),
-            }
-        }
-        ("POST", "/api/stop") => {
-            let Some(id) = request.parameter("id") else {
-                return refuse(stream, "400 Bad Request", "id is required");
-            };
-            match page.watching.stop(id) {
-                Ok(()) => respond(stream, "204 No Content", "text/plain", b""),
-                Err(error) => refuse(stream, "404 Not Found", &error.0),
-            }
-        }
-        ("GET", "/api/settings") => {
-            match page.settings.all().and_then(|all| {
-                serde_json::to_vec(&all).map_err(|error| PortError(error.to_string()))
-            }) {
-                Ok(body) => respond(stream, "200 OK", "application/json", &body),
-                Err(error) => refuse(stream, "500 Internal Server Error", &error.0),
-            }
-        }
-        ("POST", "/api/settings") => {
-            let (Some(key), Some(value)) = (request.parameter("key"), request.parameter("value"))
-            else {
-                return refuse(stream, "400 Bad Request", "key and value are required");
-            };
-            if !settings::accepts(key, value) {
-                return refuse(stream, "400 Bad Request", "obelus has no such setting");
-            }
-            match page.settings.set(key, value) {
-                Ok(()) => respond(stream, "204 No Content", "text/plain", b""),
-                Err(error) => refuse(stream, "500 Internal Server Error", &error.0),
-            }
+        ("GET", "/api/watches") => answer(page, stream, LIST_WATCHES, &request),
+        ("POST", "/api/stop") => answer(page, stream, STOP_WATCHING, &request),
+        ("POST", "/api/settings") => answer(page, stream, SET_SETTING, &request),
+        (_, command) if command.starts_with("/api/") && command != "/api/events" => {
+            answer(page, stream, &command["/api/".len()..], &request)
         }
         ("GET", "/api/events") => subscribe(stream, &page.events),
         _ => refuse(stream, "404 Not Found", "not found"),
     }
 }
 
-pub fn listen(
-    listener: TcpListener,
-    key: String,
-    watching: Watching,
-    settings: Arc<SqliteSettings>,
-    events: Arc<Events>,
-) {
+pub fn listen(listener: TcpListener, key: String, engine: Engine, events: Arc<Events>) {
     let port = listener
         .local_addr()
         .map(|address| address.port())
@@ -334,8 +209,7 @@ pub fn listen(
     let page = Arc::new(Page {
         key,
         port,
-        watching,
-        settings,
+        engine,
         events,
     });
     std::thread::spawn(move || {
