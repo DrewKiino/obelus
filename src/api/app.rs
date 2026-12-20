@@ -9,8 +9,8 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
-    ActivationPolicy, App, AppHandle, Emitter, LogicalPosition, Manager, RunEvent, State,
-    TitleBarStyle, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    ActivationPolicy, App, AppHandle, Emitter, Manager, RunEvent, State, TitleBarStyle, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
 };
 
 use crate::api::calls::Engine;
@@ -37,8 +37,6 @@ const TRAY_ID: &str = "obelus";
 const OPEN_ITEM: &str = "open";
 const QUIT_ITEM: &str = "quit";
 const TRAY_IMAGE: &[u8] = include_bytes!("../../icons/tray.png");
-const WINDOW_BUTTONS_LEFT: f64 = 12.0;
-const WINDOW_BUTTONS_TOP: f64 = 19.0;
 const WINDOW_WIDTH: f64 = 1440.0;
 const WINDOW_HEIGHT: f64 = 900.0;
 const SMALLEST_WIDTH: f64 = 900.0;
@@ -93,10 +91,6 @@ fn build_window(app: &AppHandle) -> Result<(), String> {
         .title("Obelus")
         .hidden_title(true)
         .title_bar_style(TitleBarStyle::Overlay)
-        .traffic_light_position(LogicalPosition::new(
-            WINDOW_BUTTONS_LEFT,
-            WINDOW_BUTTONS_TOP,
-        ))
         .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
         .min_inner_size(SMALLEST_WIDTH, SMALLEST_HEIGHT)
         .disable_drag_drop_handler()
