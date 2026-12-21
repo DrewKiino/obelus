@@ -7,9 +7,10 @@ ICON_CATALOG := target/icon-catalog
 RELEASE_ZIP := target/release/bundle/Obelus.zip
 APPLE_SIGNING_IDENTITY ?= $(or $(shell security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1),-)
 export APPLE_SIGNING_IDENTITY
+SIGNING_KEYCHAIN ?=
 
 help:
-	@echo "make build | make install | make release | make icons | make lint"
+	@echo "make build | make install | make release | make sign | make notarize | make icons | make lint"
 
 build:
 	cargo tauri build
@@ -17,8 +18,17 @@ build:
 stop:
 	@pid=$$(cat "$(RUNNING_PID)" 2>/dev/null); if [ -n "$$pid" ] && ps -p $$pid -o command= | grep -qi "obelus"; then kill $$pid; fi
 
-release: build
-	xcrun stapler validate "$(BUILT_APP)"
+release: build sign notarize
+
+sign:
+	codesign --force --options runtime --timestamp --sign "$(APPLE_SIGNING_IDENTITY)" $(if $(SIGNING_KEYCHAIN),--keychain "$(SIGNING_KEYCHAIN)") "$(BUILT_APP)"
+	codesign --verify --strict --verbose=2 "$(BUILT_APP)"
+
+notarize:
+	rm -f "$(RELEASE_ZIP)"
+	ditto -c -k --sequesterRsrc --keepParent "$(BUILT_APP)" "$(RELEASE_ZIP)"
+	xcrun notarytool submit "$(RELEASE_ZIP)" --key "$(APPLE_API_KEY_PATH)" --key-id "$(APPLE_API_KEY)" --issuer "$(APPLE_API_ISSUER)" --wait
+	xcrun stapler staple "$(BUILT_APP)"
 	spctl --assess --type execute --verbose "$(BUILT_APP)"
 	rm -f "$(RELEASE_ZIP)"
 	ditto -c -k --sequesterRsrc --keepParent "$(BUILT_APP)" "$(RELEASE_ZIP)"
@@ -44,4 +54,4 @@ lint:
 	cargo clippy --workspace -- -D warnings
 	cargo fmt --all --check
 
-.PHONY: help build stop release install icons lint
+.PHONY: help build stop release sign notarize install icons lint

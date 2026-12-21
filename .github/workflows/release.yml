@@ -11,7 +11,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Check the tag names this version
         run: |
@@ -22,14 +22,36 @@ jobs:
             exit 1
           }
 
-      - name: Get the Tauri CLI
-        run: cargo install tauri-cli --version 2.12.1 --locked
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          cache-bin: "true"
 
-      - name: Build, sign and notarize Obelus.app
+      - name: Get the Tauri CLI
+        run: cargo tauri --version 2>/dev/null | grep -q "2.12.1" || cargo install tauri-cli --version 2.12.1 --locked
+
+      - name: Build Obelus.app
+        run: make build
+
+      - name: Sign Obelus.app
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          certificate="$RUNNER_TEMP/certificate.p12"
+          trap 'rm -f "$certificate"; security delete-keychain "$keychain"' EXIT
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          SIGNING_KEYCHAIN="$keychain" make sign
+
+      - name: Notarize Obelus.app
+        env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
@@ -37,7 +59,7 @@ jobs:
           notary_key="$RUNNER_TEMP/notary-key.p8"
           trap 'rm -f "$notary_key"' EXIT
           printf '%s\n' "$APPLE_API_KEY_P8" > "$notary_key"
-          APPLE_API_KEY_PATH="$notary_key" make release
+          APPLE_API_KEY_PATH="$notary_key" make notarize
 
       - name: Publish the release
         env:
