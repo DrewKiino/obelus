@@ -25,6 +25,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           cache-bin: "true"
+          cache-on-failure: "true"
 
       - name: Get the Tauri CLI
         run: cargo tauri --version 2>/dev/null | grep -q "2.12.1" || cargo install tauri-cli --version 2.12.1 --locked
@@ -41,8 +42,10 @@ jobs:
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password=$(openssl rand -hex 24)
           certificate="$RUNNER_TEMP/certificate.p12"
-          trap 'rm -f "$certificate"; security delete-keychain "$keychain"' EXIT
+          search_list=$(security list-keychains -d user | tr -d '"')
+          trap 'rm -f "$certificate"; security list-keychains -d user -s $search_list; security delete-keychain "$keychain"' EXIT
           security create-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" $search_list
           security set-keychain-settings -lut 3600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
           printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$certificate"
