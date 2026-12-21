@@ -8,11 +8,13 @@ Obelus updates when a file changes. It reads committed, uncommitted and untracke
 
 ## Install
 
+1. Download [Obelus.zip](https://github.com/DrewKiino/obelus/releases/latest/download/Obelus.zip) from the latest release. The app is signed and notarized for Apple silicon Macs.
+2. Open the zip and move Obelus.app to `/Applications`.
+3. Link the command: `mkdir -p ~/.local/bin && ln -sfn /Applications/Obelus.app/Contents/MacOS/Obelus ~/.local/bin/obelus`. Make sure that `~/.local/bin` is on your `PATH`.
+
 Obelus needs these items:
 
 - macOS 26 or later, and git.
-- A Rust toolchain. `rust-toolchain.toml` sets the version.
-- The Tauri CLI: `cargo install tauri-cli`.
 - A language server for each language that you want Obelus to read:
 
 | Language | Files | Server |
@@ -24,7 +26,9 @@ Obelus needs these items:
 
 When a server is not there, Obelus lists those files as not read, with the reason. It draws the other files.
 
-Install Obelus:
+### Build from source
+
+Building needs a Rust toolchain (`rust-toolchain.toml` sets the version) and the Tauri CLI (`cargo install tauri-cli`).
 
 ```sh
 make install
@@ -153,6 +157,10 @@ make build    # builds Obelus.app
 make icons    # compiles icons/AppIcon.icon into the icon files for the build
 make lint     # runs clippy with warnings as errors, and a format check
 ```
+
+`make build` signs with the first Developer ID Application identity in the keychain, or signs ad hoc when there is none. Set `APPLE_SIGNING_IDENTITY` to choose another identity.
+
+To publish a release, set the same version in `Cargo.toml` and `tauri.conf.json`, then push the tag `v<version>`. The release workflow builds, signs and notarizes Obelus.app on GitHub Actions, and attaches Obelus.zip to the release.
 
 ## License
 
