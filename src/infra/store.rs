@@ -3,7 +3,9 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::common::lock::locked;
 use rusqlite::{Connection, params};
-use uml::{CommitSeries, Comparison, PortError, RangeDiff, Series, Store, WatchRecord};
+use uml::PortError;
+
+use crate::domain::ports::{CommitSeries, Comparison, RangeDiff, Series, Store, WatchRecord};
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS watches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -8,7 +8,9 @@ use std::process::Command;
 
 use indexmap::IndexMap;
 use serde_json::json;
-use uml::{Halt, PortError};
+use uml::PortError;
+
+use crate::domain::ports::Halt;
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 use project::{Platform, Target, XcodeProject};
@@ -317,14 +319,18 @@ impl Xcode {
 
     pub fn in_test_target(&mut self, holder: &Path, path: &str) -> bool {
         let file = self.folder.join(path);
-        let Ok((project_path, target_name)) = self.project_holding(holder, &file) else {
-            return false;
-        };
-        self.projects[&project_path]
-            .project
-            .targets
-            .iter()
-            .any(|target| target.name == target_name && target.test)
+        match self.project_holding(holder, &file) {
+            Ok((project_path, target_name)) => self.projects[&project_path]
+                .project
+                .targets
+                .iter()
+                .any(|target| target.name == target_name && target.test),
+            Err(_) => projects_in(holder)
+                .iter()
+                .filter_map(|path| self.projects.get(path))
+                .find_map(|state| state.project.target_beside(&file))
+                .is_some_and(|target| target.test),
+        }
     }
 
     pub fn server_for(&mut self, holder: &Path, path: &str) -> Result<&mut LspServer, PortError> {

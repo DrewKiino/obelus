@@ -5,7 +5,9 @@ use std::sync::mpsc::{Receiver, channel};
 
 use indexmap::IndexSet;
 use notify::{Event, RecursiveMode, Watcher};
-use uml::{Changes, PortError};
+use uml::PortError;
+
+use crate::domain::ports::Changes;
 
 use super::git::run;
 

@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use uml::{DEFAULT_BRANCH, Histories, Logged, LoggedCommit, PortError, RefKind, RefName};
+use uml::PortError;
+
+use crate::domain::ports::{DEFAULT_BRANCH, Histories, Logged, LoggedCommit, RefKind, RefName};
 
 use super::git::run;
 

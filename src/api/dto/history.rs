@@ -1,7 +1,7 @@
 use serde::Serialize;
-use uml::RefName;
 
 use crate::domain::graph::GraphRow;
+use crate::domain::ports::RefName;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

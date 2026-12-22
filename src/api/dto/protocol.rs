@@ -32,7 +32,7 @@ impl ToolReply {
 }
 
 pub fn instructions() -> &'static str {
-    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed functions and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them in the Obelus app. Read the changes as JSON to see which files changed and which folders call which."
+    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed code and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them in the Obelus app. Read the changes as JSON to see which files changed and which folders call which."
 }
 
 fn comparison_schema() -> Value {
@@ -99,7 +99,7 @@ pub fn tools() -> Value {
         },
         {
             "name": READ_CHANGES,
-            "description": "Read a watch's changes as JSON: what is compared, the changed files with their added and removed line counts, and the change map: a box for each folder with changed functions and each folder they call, and an arrow for each folder that calls another. Waits for the changes of the folder as it is now.",
+            "description": "Read a watch's changes as JSON: what is compared, the changed files with their added and removed line counts, and the change map: a box for each folder with changed code and each folder it calls, and an arrow for each folder that calls another. Waits for the changes of the folder as it is now.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"id": {"type": "string", "description": "The id start_watching returned."}},

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use uml::{Comparison, PortError};
+use uml::PortError;
 
 use crate::api::dto::protocol::{
     LIST_WATCHES, READ_CHANGES, SET_DIFF, START_WATCHING, STOP_WATCHING,
 };
+use crate::domain::ports::Comparison;
 use crate::domain::settings;
 use crate::infra::settings::SqliteSettings;
 use crate::service::watch_service::Watching;

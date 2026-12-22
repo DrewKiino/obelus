@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use indexmap::IndexSet;
 use serde_json::json;
-use uml::{Call, Function, Halt, Language, Places, PortError};
+use uml::{Call, Function, Language, PortError};
+
+use crate::domain::ports::{Halt, LanguageServer, Places};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
@@ -120,7 +122,9 @@ impl Language for Rust {
         self.server_for(&function.path)?
             .calls(function, &holder_name)
     }
+}
 
+impl LanguageServer for Rust {
     fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError> {
         self.server_for(path)?.places(path, line, column)
     }

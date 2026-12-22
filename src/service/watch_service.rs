@@ -6,16 +6,18 @@ use std::sync::{Arc, Mutex, Weak};
 
 use draw::Fonts;
 use indexmap::IndexMap;
-use uml::{
-    Changes, Comparison, Highlighter, Histories, Languages, Listed, Liveness, Logged, PortError,
-    Repo, Repos, Store, WatchRecord,
-};
+use uml::{Listed, PortError};
 
 use crate::api::dto::history::{HistoryCommit, HistoryPage};
 use crate::api::dto::shown::{Shown, Started};
 use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
 use crate::domain::graph::{LaidOutCommit, OwnFirst, laid_out_rows, own_first};
+use crate::domain::ports::{
+    Changes, Checkout, Comparison, Highlighter, Histories, Languages, Liveness, Logged, Repos,
+    Store, WatchRecord,
+};
+use crate::domain::review::{REVIEW_CONTEXT_LINES, paint};
 use crate::domain::watch::{Reading, Shared, SharedLanguages, Signal, Watch};
 
 pub struct Ports {
@@ -53,7 +55,7 @@ pub struct Watching {
 }
 
 fn build(
-    repo: &dyn Repo,
+    repo: &dyn Checkout,
     reading: &mut Reading,
     inner: &Weak<Inner>,
     listed: Listed,
@@ -67,7 +69,7 @@ fn build(
     Built::of(change_set).map(Arc::new)
 }
 
-fn read_in(inner: &Inner, repo: &dyn Repo, reading: &mut Reading) -> Result<(), PortError> {
+fn read_in(inner: &Inner, repo: &dyn Checkout, reading: &mut Reading) -> Result<(), PortError> {
     let folder = {
         let mut readings = locked(&inner.readings);
         if reading.halt.halted() {
@@ -105,7 +107,7 @@ fn comparison_shown(comparison: &Comparison, compared: Option<&str>) -> String {
     }
 }
 
-fn opened(inner: &Inner, record: &WatchRecord) -> Box<dyn Repo> {
+fn opened(inner: &Inner, record: &WatchRecord) -> Box<dyn Checkout> {
     inner
         .ports
         .repos
@@ -217,7 +219,7 @@ fn work(
         let target = locked(&shared.state).requested;
         let Some(repo) = inner
             .upgrade()
-            .map(|inner| Arc::<dyn Repo>::from(opened(&inner, &record)))
+            .map(|inner| Arc::<dyn Checkout>::from(opened(&inner, &record)))
         else {
             break "the watch stopped".to_string();
         };
@@ -339,7 +341,7 @@ impl Inner {
     }
 }
 
-fn started(record: WatchRecord, repo: &dyn Repo, branch: String) -> Started {
+fn started(record: WatchRecord, repo: &dyn Checkout, branch: String) -> Started {
     Started {
         id: record.id,
         folder: record.folder,
@@ -491,7 +493,7 @@ impl Watching {
             .ok_or_else(|| PortError(format!("no watch has id {id}")))
     }
 
-    fn snapshot(&self, id: &str) -> Result<Arc<dyn Repo>, PortError> {
+    fn snapshot(&self, id: &str) -> Result<Arc<dyn Checkout>, PortError> {
         let shared = self.shared_of(id)?;
         let mut state = locked(&shared.state);
         loop {
@@ -545,16 +547,16 @@ impl Watching {
 
     pub fn diff(&self, id: &str, file: &str) -> Result<String, PortError> {
         let repo = self.snapshot(id)?;
-        let mut diff = repo.file_diff(file, diff::review::REVIEW_CONTEXT_LINES)?;
+        let mut diff = repo.file_diff(file, REVIEW_CONTEXT_LINES)?;
         let tokens_of = |lines: Option<Vec<String>>| {
             lines
                 .map(|lines| self.inner.ports.highlighter.tokens(file, &lines.join("\n")))
                 .unwrap_or_default()
         };
-        diff::review::paint(
+        paint(
             &mut diff,
             &tokens_of(repo.older_lines(file)?),
-            &tokens_of(repo.folder_lines(file)?),
+            &tokens_of(repo.newer_lines(file)?),
         );
         serde_json::to_string(&diff).map_err(|error| PortError(error.to_string()))
     }
@@ -595,7 +597,7 @@ impl Watching {
             )));
         }
         let lines = repo
-            .folder_lines(file)?
+            .newer_lines(file)?
             .ok_or_else(|| PortError(format!("{file} could not be read as text")))?;
         let tokens = self.inner.ports.highlighter.tokens(file, &lines.join("\n"));
         serde_json::to_string(&serde_json::json!({ "lines": lines, "tokens": tokens }))
@@ -648,7 +650,7 @@ impl Watching {
         } else {
             change_map.clone()
         };
-        Ok(draw::change_map_svg(&shown, Fonts::Named))
+        Ok(draw::change_map(&shown, Fonts::Named).svg)
     }
 
     pub fn shown(&self) -> Vec<Shown> {

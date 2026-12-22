@@ -8,7 +8,9 @@ use crate::common::lock::{locked, waited};
 use indexmap::{IndexMap, IndexSet};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
-use uml::{Call, Function, Halt, Place, PlaceKind, Places, PortError};
+use uml::{Call, Function, PortError};
+
+use crate::domain::ports::{Halt, Place, PlaceKind, Places};
 
 const PLACE_TEXT_LIMIT: usize = 200;
 const PATH_KEEPS: &AsciiSet = &CONTROLS
@@ -28,6 +30,7 @@ const PATH_KEEPS: &AsciiSet = &CONTROLS
     .add(b'}');
 const FILE_SCHEME: &str = "file://";
 const SYMBOL_FUNCTION_KINDS: [u64; 3] = [6, 9, 12];
+const SYMBOL_PROPERTY_KIND: u64 = 7;
 const SYMBOL_HOLDER_KINDS: [u64; 7] = [2, 3, 5, 10, 11, 19, 23];
 
 pub struct ServerSpec {
@@ -412,6 +415,15 @@ impl LspServer {
         Ok(self.file_symbols(path, holder_name)?.functions)
     }
 
+    pub fn functions_and_properties(
+        &mut self,
+        path: &str,
+        holder_name: &dyn Fn(&str) -> String,
+    ) -> Result<Vec<Function>, PortError> {
+        let symbols = self.file_symbols(path, holder_name)?;
+        Ok([symbols.functions, symbols.properties].concat())
+    }
+
     fn file_symbols(
         &mut self,
         path: &str,
@@ -613,6 +625,7 @@ struct Holder {
 #[derive(Clone, Default)]
 struct FileSymbols {
     functions: Vec<Function>,
+    properties: Vec<Function>,
     holders: Vec<Holder>,
 }
 
@@ -625,8 +638,15 @@ fn collect_symbols(
 ) {
     let kind = symbol["kind"].as_u64().unwrap_or(0);
     let name = symbol["name"].as_str().unwrap_or_default();
-    if SYMBOL_FUNCTION_KINDS.contains(&kind) {
-        out.functions.push(Function {
+    let callers = if SYMBOL_FUNCTION_KINDS.contains(&kind) {
+        Some(&mut out.functions)
+    } else if kind == SYMBOL_PROPERTY_KIND {
+        Some(&mut out.properties)
+    } else {
+        None
+    };
+    if let Some(callers) = callers {
+        callers.push(Function {
             name: name.to_string(),
             container: holder.map(str::to_string),
             path: path.to_string(),

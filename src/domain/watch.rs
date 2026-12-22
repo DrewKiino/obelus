@@ -2,15 +2,15 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
-use uml::sequences::ChangedFile;
-use uml::{Halt, Language, Repo, WatchRecord};
+use uml::ChangedFile;
 
 use super::build::Built;
+use super::ports::{Checkout, Halt, LanguageServer, WatchRecord};
 
 #[derive(Default)]
 pub struct Reading {
     pub folder: Option<PathBuf>,
-    pub languages: Vec<Box<dyn Language>>,
+    pub languages: Vec<Box<dyn LanguageServer>>,
     pub halt: Halt,
     pub serial: u64,
 }
@@ -27,7 +27,7 @@ pub struct State {
     pub answered: u64,
     pub files: Option<Result<Arc<Vec<ChangedFile>>, String>>,
     pub outcome: Option<Result<Arc<Built>, String>>,
-    pub snapshot: Option<Arc<dyn Repo>>,
+    pub snapshot: Option<Arc<dyn Checkout>>,
     pub ended: Option<String>,
 }
 

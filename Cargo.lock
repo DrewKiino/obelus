@@ -536,7 +536,6 @@ version = "0.1.0"
 dependencies = [
  "indexmap 2.15.0",
  "regex",
- "serde",
 ]
 
 [[package]]
@@ -647,7 +646,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "indexmap 2.15.0",
- "regex",
  "ttf-parser",
  "uml",
 ]
@@ -1935,13 +1933,14 @@ dependencies = [
 
 [[package]]
 name = "obelus"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "diff",
  "draw",
  "indexmap 2.15.0",
  "notify",
  "percent-encoding",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

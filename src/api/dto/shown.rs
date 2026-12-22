@@ -1,8 +1,8 @@
 use serde::Serialize;
-use uml::Comparison;
-use uml::sequences::ChangedFile;
+use uml::ChangedFile;
 
 use crate::domain::build::NotRead;
+use crate::domain::ports::Comparison;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Halt, Language, Places, PortError};
+use uml::{Call, Function, Language, PortError};
+
+use crate::domain::ports::{Halt, LanguageServer, Places};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 use super::xcode::{Xcode, holds_xcode_project};
@@ -111,7 +113,8 @@ impl Language for Swift {
     }
 
     fn functions(&mut self, path: &str) -> Result<Vec<Function>, PortError> {
-        self.server_for(path)?.functions(path, &holder_name)
+        self.server_for(path)?
+            .functions_and_properties(path, &holder_name)
     }
 
     fn calls(&mut self, function: &Function) -> Result<Vec<Call>, PortError> {
@@ -123,7 +126,9 @@ impl Language for Swift {
             .filter(|call| !self.reads_stored_property(&call.target))
             .collect())
     }
+}
 
+impl LanguageServer for Swift {
     fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError> {
         self.server_for(path)?.places(path, line, column)
     }

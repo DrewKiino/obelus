@@ -3,13 +3,15 @@ use std::path::PathBuf;
 
 use draw::Fonts;
 use serde_json::{Value, json};
-use uml::{CommitSeries, Comparison, Languages, RangeDiff, Repo, Series};
 
 use crate::api::dto::protocol::{
     LIST_WATCHES, READ_CHANGES, SET_DIFF, START_WATCHING, STOP_WATCHING,
 };
 use crate::api::{client, mcp};
 use crate::common::paths::Paths;
+use crate::domain::ports::{
+    Checkout, CommitSeries, Comparison, Halt, Languages, RangeDiff, Series,
+};
 use crate::infra::git::GitRepo;
 use crate::infra::language::LanguageServers;
 
@@ -189,7 +191,7 @@ fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String>
     }
     .for_folder(
         &repo.reading_folder().map_err(|error| error.0)?,
-        &uml::Halt::default(),
+        &Halt::default(),
     );
     let listed = uml::listed(&repo).map_err(|error| error.0)?;
     let change_set = uml::change_set(&repo, &mut languages, listed).map_err(|error| error.0)?;
@@ -199,7 +201,7 @@ fn graph(folder: &str, out: &str, comparison: &Comparison) -> Result<(), String>
     std::fs::write(out.join("changes.json"), json).map_err(|error| error.to_string())?;
     std::fs::write(
         out.join("change-map.svg"),
-        draw::change_map_svg(&change_set.change_map, Fonts::Embedded),
+        draw::change_map(&change_set.change_map, Fonts::Embedded).svg,
     )
     .map_err(|error| error.to_string())?;
     println!("{}", out.display());

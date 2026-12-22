@@ -1,13 +1,16 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use diff::interdiff::{self, PATCH_CONTEXT_LINES};
-use diff::review::{self, FileDiff};
 use diff::{FileChange, FileKind, parse_unified_zero};
 use indexmap::{IndexMap, IndexSet};
-use uml::{Comparison, Liveness, Marks, PortError, RangeDiff, Repo, Repos};
+use uml::{PortError, Repo};
+
+use crate::domain::interdiff::{self, PATCH_CONTEXT_LINES};
+use crate::domain::ports::{Checkout, Comparison, Liveness, Marks, RangeDiff, Repos};
+use crate::domain::review::{self, FileDiff};
 
 const HEAD: &str = "HEAD";
 const SHORT_SHA: usize = 10;
@@ -40,6 +43,12 @@ pub struct GitRepo {
     reads_working_tree: bool,
     resolved: Result<Resolved, PortError>,
     ceilings: PathBuf,
+    older_path_of_renamed: OnceLock<IndexMap<String, String>>,
+}
+
+enum Renames {
+    Found,
+    AsTwoFiles,
 }
 
 pub(super) fn run(folder: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, PortError> {
@@ -337,6 +346,7 @@ impl GitRepo {
             reads_working_tree,
             resolved,
             ceilings: ceilings.to_path_buf(),
+            older_path_of_renamed: OnceLock::new(),
         }
     }
 
@@ -349,20 +359,26 @@ impl GitRepo {
         from: &str,
         tip: Option<&str>,
         context: u32,
-        path: Option<&str>,
+        renames: Renames,
+        paths: &[&str],
     ) -> Result<String, PortError> {
         let context = format!("-U{context}");
         let mut asked = vec![
+            "-c",
+            "core.quotePath=false",
             "diff",
             &context,
             "--no-color",
             "--no-ext-diff",
-            "--no-renames",
+            match renames {
+                Renames::Found => "--find-renames",
+                Renames::AsTwoFiles => "--no-renames",
+            },
             from,
         ];
         asked.extend(tip);
         asked.push("--");
-        asked.extend(path);
+        asked.extend(paths);
         run(&self.folder, &asked)?
             .map(text)
             .ok_or_else(|| PortError(format!("git diff {} failed", short(from))))
@@ -414,10 +430,54 @@ impl GitRepo {
         Ok(text(output.stdout))
     }
 
+    fn older_path(&self, path: &str) -> Result<Option<&str>, PortError> {
+        let resolved = self.resolved()?;
+        if resolved.older.is_some() {
+            return Ok(None);
+        }
+        if self.older_path_of_renamed.get().is_none() {
+            let renamed = self.renamed(resolved)?;
+            let _ = self.older_path_of_renamed.set(renamed);
+        }
+        Ok(self
+            .older_path_of_renamed
+            .get()
+            .and_then(|renamed| renamed.get(path))
+            .map(String::as_str))
+    }
+
+    fn renamed(&self, resolved: &Resolved) -> Result<IndexMap<String, String>, PortError> {
+        let mut asked = vec![
+            "diff",
+            "--name-status",
+            "--find-renames",
+            "--diff-filter=R",
+            "-z",
+            resolved.from.as_str(),
+        ];
+        asked.extend(resolved.tip.as_deref());
+        asked.push("--");
+        let listed = run(&self.folder, &asked)?.unwrap_or_default();
+        let words: Vec<String> = listed
+            .split(|byte| *byte == 0)
+            .map(|word| String::from_utf8_lossy(word).to_string())
+            .collect();
+        Ok(words
+            .chunks_exact(3)
+            .map(|entry| (entry[2].clone(), entry[1].clone()))
+            .collect())
+    }
+
     fn newer_patch(&self, path: &str, context: u32) -> Result<String, PortError> {
         let resolved = self.resolved()?;
-        let tracked =
-            self.diff_text(&resolved.from, resolved.tip.as_deref(), context, Some(path))?;
+        let paths: Vec<&str> = self.older_path(path)?.into_iter().chain([path]).collect();
+        let tracked = self.diff_text(
+            &resolved.from,
+            resolved.tip.as_deref(),
+            context,
+            Renames::Found,
+            &paths,
+        )?;
         if !tracked.is_empty() || resolved.tip.is_some() || !self.folder.join(path).is_file() {
             return Ok(tracked);
         }
@@ -430,7 +490,8 @@ impl GitRepo {
             &resolved.from,
             resolved.tip.as_deref(),
             PATCH_CONTEXT_LINES,
-            None,
+            Renames::AsTwoFiles,
+            &[],
         )?);
         if resolved.tip.is_none() {
             for path in self.untracked_paths()? {
@@ -446,7 +507,8 @@ impl GitRepo {
             &older.from,
             Some(&older.tip),
             PATCH_CONTEXT_LINES,
-            Some(path),
+            Renames::AsTwoFiles,
+            &[path],
         )
     }
 
@@ -475,7 +537,8 @@ impl GitRepo {
             &older.from,
             Some(&older.tip),
             PATCH_CONTEXT_LINES,
-            None,
+            Renames::AsTwoFiles,
+            &[],
         )?);
         let newer_patches = self.newer_patches()?;
         let paths: IndexSet<&String> = older_patches.keys().chain(newer_patches.keys()).collect();
@@ -568,7 +631,7 @@ impl GitRepos {
 }
 
 impl Repos for GitRepos {
-    fn open(&self, folder: &Path, comparison: &Comparison) -> Box<dyn Repo> {
+    fn open(&self, folder: &Path, comparison: &Comparison) -> Box<dyn Checkout> {
         Box::new(GitRepo::open(folder, comparison, &self.ceilings))
     }
 
@@ -587,6 +650,65 @@ impl Repos for GitRepos {
 }
 
 impl Repo for GitRepo {
+    fn compared(&self) -> Result<String, PortError> {
+        let resolved = self.resolved()?;
+        let newer = format!(
+            "{}..{}",
+            short(&resolved.from),
+            resolved
+                .tip
+                .as_deref()
+                .map_or(WORKING_TREE.to_string(), short)
+        );
+        Ok(match &resolved.older {
+            None => newer,
+            Some(older) => format!("{}..{} vs {newer}", short(&older.from), short(&older.tip)),
+        })
+    }
+
+    fn changes(&self) -> Result<Vec<FileChange>, PortError> {
+        let resolved = self.resolved()?;
+        if let Some(older) = &resolved.older {
+            return self.rebased_changes(older);
+        }
+        let diff = self.diff_text(
+            &resolved.from,
+            resolved.tip.as_deref(),
+            0,
+            Renames::Found,
+            &[],
+        )?;
+        let mut changes = parse_unified_zero(&diff);
+        if resolved.tip.is_none() {
+            changes.extend(self.untracked()?);
+        }
+        Ok(changes)
+    }
+
+    fn older_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
+        let resolved = self.resolved()?;
+        let commit = resolved
+            .older
+            .as_ref()
+            .map_or(&resolved.from, |older| &older.tip);
+        let blob = format!("{commit}:{}", self.older_path(path)?.unwrap_or(path));
+        Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
+    }
+
+    fn newer_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
+        match &self.resolved()?.tip {
+            None => Ok(std::fs::read(self.folder.join(path))
+                .ok()
+                .and_then(lines_of)),
+            Some(tip) => {
+                let blob = format!("{tip}:{path}");
+                Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
+            }
+        }
+    }
+}
+
+impl Checkout for GitRepo {
     fn liveness(&self) -> Liveness {
         if !self.folder.is_dir() {
             return Liveness::Gone {
@@ -609,22 +731,6 @@ impl Repo for GitRepo {
         Liveness::Live { branch }
     }
 
-    fn compared(&self) -> Result<String, PortError> {
-        let resolved = self.resolved()?;
-        let newer = format!(
-            "{}..{}",
-            short(&resolved.from),
-            resolved
-                .tip
-                .as_deref()
-                .map_or(WORKING_TREE.to_string(), short)
-        );
-        Ok(match &resolved.older {
-            None => newer,
-            Some(older) => format!("{}..{} vs {newer}", short(&older.from), short(&older.tip)),
-        })
-    }
-
     fn reading_folder(&self) -> Result<PathBuf, PortError> {
         if self.reads_working_tree {
             return Ok(self.folder.clone());
@@ -632,41 +738,6 @@ impl Repo for GitRepo {
         match &self.resolved()?.tip {
             None => Ok(self.folder.clone()),
             Some(tip) => exported(&self.folder, tip, &self.ceilings),
-        }
-    }
-
-    fn changes(&self) -> Result<Vec<FileChange>, PortError> {
-        let resolved = self.resolved()?;
-        if let Some(older) = &resolved.older {
-            return self.rebased_changes(older);
-        }
-        let diff = self.diff_text(&resolved.from, resolved.tip.as_deref(), 0, None)?;
-        let mut changes = parse_unified_zero(&diff);
-        if resolved.tip.is_none() {
-            changes.extend(self.untracked()?);
-        }
-        Ok(changes)
-    }
-
-    fn older_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
-        let resolved = self.resolved()?;
-        let commit = resolved
-            .older
-            .as_ref()
-            .map_or(&resolved.from, |older| &older.tip);
-        let blob = format!("{commit}:{path}");
-        Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
-    }
-
-    fn folder_lines(&self, path: &str) -> Result<Option<Vec<String>>, PortError> {
-        match &self.resolved()?.tip {
-            None => Ok(std::fs::read(self.folder.join(path))
-                .ok()
-                .and_then(lines_of)),
-            Some(tip) => {
-                let blob = format!("{tip}:{path}");
-                Ok(run(&self.folder, &["show", &blob])?.and_then(lines_of))
-            }
         }
     }
 

@@ -1,13 +1,8 @@
-pub mod interdiff;
-pub mod review;
-
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FileKind {
     Added,
     #[default]
@@ -15,7 +10,7 @@ pub enum FileKind {
     Deleted,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileChange {
     pub path: String,
     pub kind: FileKind,
@@ -23,13 +18,12 @@ pub struct FileChange {
     pub replacing: Vec<u32>,
     pub removed: Vec<u32>,
     pub removed_after: Vec<u32>,
-    #[serde(default)]
+    pub renamed_from: Option<String>,
     pub untracked: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedLines {
-    #[serde(rename = "ref")]
     pub reference: String,
     pub from: String,
     pub to: String,
@@ -65,8 +59,9 @@ impl FileChange {
     }
 }
 
-pub(crate) fn path_after(line: &str, prefix: &str) -> Option<String> {
+pub fn path_after(line: &str, prefix: &str) -> Option<String> {
     let path = line.strip_prefix(prefix)?;
+    let path = path.strip_suffix('\t').unwrap_or(path);
     if path == "/dev/null" {
         return None;
     }
@@ -78,12 +73,53 @@ pub(crate) fn path_after(line: &str, prefix: &str) -> Option<String> {
     )
 }
 
+#[derive(Default)]
+struct UnreadHunkLines {
+    older: u32,
+    newer: u32,
+}
+
+impl UnreadHunkLines {
+    fn holds(&mut self, line: &str) -> bool {
+        let (older, newer) = match line.as_bytes().first() {
+            Some(b'-') => (1, 0),
+            Some(b'+') => (0, 1),
+            Some(b' ') => (1, 1),
+            _ => return false,
+        };
+        if self.older < older || self.newer < newer {
+            return false;
+        }
+        self.older -= older;
+        self.newer -= newer;
+        true
+    }
+}
+
 pub fn parse_unified_zero(diff: &str) -> Vec<FileChange> {
     let mut files: Vec<FileChange> = Vec::new();
     let mut old_path: Option<String> = None;
+    let mut renamed_from: Option<String> = None;
+    let mut unread = UnreadHunkLines::default();
     for line in diff.lines() {
+        if unread.holds(line) {
+            continue;
+        }
         if line.starts_with("diff --git") {
             old_path = None;
+            renamed_from = None;
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("rename from ") {
+            renamed_from = Some(path.to_string());
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("rename to ") {
+            files.push(FileChange {
+                path: path.to_string(),
+                renamed_from: renamed_from.clone(),
+                ..FileChange::default()
+            });
             continue;
         }
         if line.starts_with("--- ") {
@@ -91,6 +127,9 @@ pub fn parse_unified_zero(diff: &str) -> Vec<FileChange> {
             continue;
         }
         if line.starts_with("+++ ") {
+            if renamed_from.is_some() {
+                continue;
+            }
             let new_path = path_after(line, "+++ ");
             let (path, kind) = match (&old_path, new_path) {
                 (None, Some(path)) => (path, FileKind::Added),
@@ -121,6 +160,10 @@ pub fn parse_unified_zero(diff: &str) -> Vec<FileChange> {
         let old_count = number(2, 1);
         let new_start = number(3, 0);
         let new_count = number(4, 1);
+        unread = UnreadHunkLines {
+            older: old_count,
+            newer: new_count,
+        };
         let added: Vec<u32> = (new_start..new_start + new_count).collect();
         file.removed.extend(old_start..old_start + old_count);
         if old_count > 0 && new_count == 0 {
@@ -377,4 +420,126 @@ pub fn moved_in(
             to: run.to,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileChange, FileKind, MoveSyntax, matching_blocks, parse_unified_zero, scopes};
+
+    const TWO_FUNCTIONS: &str = "struct A {\n    func open() {\n        let x = 1\n        let y = 2\n        print(x + y)\n    }\n\n    func route(_ target: String) {\n        print(target)\n    }\n}\n";
+
+    #[test]
+    fn a_renamed_file_keeps_its_old_path_and_its_changed_lines() {
+        let diff = "diff --git a/Old.swift b/New.swift\n\
+                    similarity index 90%\n\
+                    rename from Old.swift\n\
+                    rename to New.swift\n\
+                    --- a/Old.swift\n\
+                    +++ b/New.swift\n\
+                    @@ -3 +3 @@\n\
+                    -let a = 1\n\
+                    +let a = 2\n";
+        assert_eq!(
+            parse_unified_zero(diff),
+            [FileChange {
+                path: "New.swift".to_string(),
+                renamed_from: Some("Old.swift".to_string()),
+                added: vec![3],
+                replacing: vec![3],
+                removed: vec![3],
+                ..FileChange::default()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_rename_without_text_changes_is_listed_before_the_next_file() {
+        let diff = "diff --git a/Old.swift b/New.swift\n\
+                    similarity index 100%\n\
+                    rename from Old.swift\n\
+                    rename to New.swift\n\
+                    diff --git a/Gone.swift b/Gone.swift\n\
+                    deleted file mode 100644\n\
+                    --- a/Gone.swift\n\
+                    +++ /dev/null\n\
+                    @@ -1,2 +0,0 @@\n\
+                    -one\n\
+                    -two\n";
+        let files = parse_unified_zero(diff);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].renamed_from.as_deref(), Some("Old.swift"));
+        assert!(files[0].added.is_empty());
+        assert_eq!(files[1].kind, FileKind::Deleted);
+        assert_eq!(files[1].renamed_from, None);
+        assert_eq!(files[1].removed, [1, 2]);
+    }
+
+    #[test]
+    fn a_changed_line_that_looks_like_a_header_stays_a_line() {
+        let diff = "diff --git a/query.sql b/query.sql\n\
+                    --- a/query.sql\n\
+                    +++ b/query.sql\n\
+                    @@ -1 +1 @@\n\
+                    --- old note\n\
+                    +++ new note\n\
+                    @@ -9,0 +10 @@\n\
+                    +select 1\n";
+        let files = parse_unified_zero(diff);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "query.sql");
+        assert_eq!(files[0].added, [1, 10]);
+        assert_eq!(files[0].removed, [1]);
+    }
+
+    #[test]
+    fn a_path_with_a_space_loses_the_tab_git_adds() {
+        let diff = "diff --git a/My File.swift b/My File.swift\n\
+                    --- a/My File.swift\t\n\
+                    +++ b/My File.swift\t\n\
+                    @@ -1 +1 @@\n\
+                    -a\n\
+                    +b\n";
+        assert_eq!(parse_unified_zero(diff)[0].path, "My File.swift");
+    }
+
+    #[test]
+    fn matching_blocks_agree_with_difflib() {
+        let lines =
+            |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
+        assert_eq!(
+            matching_blocks(&lines(&["a", "b", "c", "d"]), &lines(&["a", "x", "c", "d"])),
+            [(0, 0, 1), (2, 2, 2), (4, 4, 0)]
+        );
+        assert_eq!(
+            matching_blocks(&lines(&["q", "a", "b"]), &lines(&["a", "b", "q"])),
+            [(1, 0, 2), (3, 3, 0)]
+        );
+    }
+
+    #[test]
+    fn scopes_follow_functions_in_both_languages() {
+        let lines = |text: &str| -> Vec<String> { text.lines().map(str::to_string).collect() };
+        assert_eq!(
+            scopes(&lines(TWO_FUNCTIONS), MoveSyntax::Swift)[2..5],
+            [
+                Some("open()".to_string()),
+                Some("open()".into()),
+                Some("open()".into())
+            ]
+        );
+        let kotlin = lines(
+            "class K {\n    private fun String.load(id: Int, name: String) {\n        val c = '{'\n        go(\"}\")\n    }\n}\n",
+        );
+        assert_eq!(
+            scopes(&kotlin, MoveSyntax::Kotlin),
+            [
+                None,
+                Some("load(id:name:)".to_string()),
+                Some("load(id:name:)".into()),
+                Some("load(id:name:)".into()),
+                None,
+                None
+            ]
+        );
+    }
 }

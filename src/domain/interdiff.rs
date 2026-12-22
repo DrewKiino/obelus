@@ -2,8 +2,8 @@ use indexmap::IndexMap;
 use regex::Regex;
 use std::sync::LazyLock;
 
-use crate::review::{FileDiff, Hunk, Row, RowKind, mark_replacements};
-use crate::{FileChange, FileKind, matching_blocks, path_after};
+use super::review::{FileDiff, Hunk, Row, RowKind, mark_replacements};
+use diff::{FileChange, FileKind, matching_blocks, path_after};
 
 pub const PATCH_CONTEXT_LINES: u32 = 3;
 

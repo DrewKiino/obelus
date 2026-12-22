@@ -2,7 +2,7 @@
 
 # Obelus
 
-Obelus is a Mac app that shows what changed in a git checkout. It shows the diff of each changed file and a change map. The change map is the Component level of the [C4 model](https://c4model.com). It has a box for each folder with changed functions, and an arrow for each folder that calls another.
+Obelus is a Mac app that shows what changed in a git checkout. It shows the diff of each changed file and a change map. The change map is the Component level of the [C4 model](https://c4model.com). It has a box for each folder with changed code and for each folder that this code calls. An arrow goes from the folder that calls to the folder that it calls.
 
 Obelus updates when a file changes. It reads committed, uncommitted and untracked files. The calls come from the language server of each language, not from text matches.
 
@@ -53,6 +53,8 @@ Below the tabs, the window has four views:
 | **Map** | The change map. A box with more changed lines has a stronger colour. Click a box to show only its files and the boxes that connect to it. |
 
 Yellow shows a changed line or box, green shows an added one, and red shows a removed one. The map does not show test files.
+
+When git finds that a file was renamed, Obelus shows its old path and only the lines that changed.
 
 The views sit in a maximum of 4 panes. Drag a view's tab onto a pane to move the view there. Drag it to the edge of a pane to make a new pane. Drag the line between 2 panes to change their sizes. Obelus keeps the layout and the sizes.
 
@@ -134,7 +136,7 @@ The watches of an agent show in the same window as your watches.
 src/            the Obelus app, which is also the obelus command
   api/          the app and its window, CLI, MCP server, local socket
   service/      the engine: watches and builds
-  domain/       watch and build records
+  domain/       watch and build records, file diffs, the traits of the app
   infra/        git, file watcher, SQLite store, language servers, highlights
 page/           the page in the window (HTML, CSS, JS), built into the binary
 icons/          the app icon (AppIcon.icon) and the menu bar icon
@@ -143,7 +145,7 @@ core/draw       turns the change map into SVG
    │ uses
 core/uml        the call graph, and the change map from it
    │ uses
-core/diff       line diffs and word matches
+core/diff       reads git diffs, finds the lines that match and that moved
 ```
 
 The `core` crates do no input or output. The binary gives them git and the language servers through the traits in `core/uml/src/ports.rs`.

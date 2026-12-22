@@ -1,7 +1,7 @@
-use diff::review::{LineTokens, Token};
+use crate::domain::ports::Highlighter;
+use crate::domain::review::{LineTokens, Token};
 use tree_sitter::Language;
 use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter as Parser};
-use uml::Highlighter;
 
 const KOTLIN_HIGHLIGHTS: &str = include_str!("kotlin.scm");
 

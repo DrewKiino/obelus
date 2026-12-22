@@ -548,4 +548,18 @@ impl XcodeProject {
             .find(holds)
             .or_else(|| self.targets.iter().find(holds))
     }
+
+    pub fn target_beside(&self, file: &Path) -> Option<&Target> {
+        file.ancestors()
+            .skip(1)
+            .take_while(|folder| *folder != self.folder)
+            .find_map(|folder| {
+                self.targets.iter().find(|target| {
+                    target
+                        .sources
+                        .iter()
+                        .any(|source| source.starts_with(folder))
+                })
+            })
+    }
 }

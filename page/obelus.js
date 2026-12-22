@@ -778,7 +778,8 @@ async function drawFiles(watch, ticket) {
     section.large = file.added + file.removed > largeDiffLines;
     showFolding(section);
     const notRead = watch.notRead.find((entry) => entry.path === file.path);
-    section.note.textContent = notRead ? `Calls not read: ${notRead.reason}` : "";
+    const renamed = file.renamed_from ? `Renamed from ${file.renamed_from}` : "";
+    section.note.textContent = [renamed, notRead ? `Calls not read: ${notRead.reason}` : ""].filter(Boolean).join(". ");
     list.append(section.element);
     bringBack(section);
     if (section.near || find.query) loadDiff(section, watch);
@@ -1418,7 +1419,7 @@ function folderRow(depth, name, key, folder) {
 function fileRow(depth, name, file) {
   const row = treeRow(depth, `is-file${file.status === "removed" ? " is-removed" : ""}${file.untracked ? " is-untracked" : ""}`);
   row.dataset.path = file.path;
-  row.title = file.path;
+  row.title = file.renamed_from ? `${file.path}\nRenamed from ${file.renamed_from}` : file.path;
   if (picked().paths.has(file.path)) row.classList.add("is-selected");
   const foldColumn = document.createElement("span");
   foldColumn.className = "tree-fold";

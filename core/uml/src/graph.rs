@@ -1,31 +1,39 @@
-use std::collections::HashMap;
-
 use indexmap::{IndexMap, IndexSet};
 
+use crate::components::{ChangeSet, ChangedFile, Component, Components, Status, Uses};
 use crate::ports::{Call, Function, Language, PortError, Repo};
-use crate::sequences::{
-    ChangeSet, ChangedFile, Component, Components, EdgeStyle, Event, Lifeline, Overview,
-    OverviewBox, OverviewEdge, OverviewRow, Sequence, Sequences, Status, Uses,
-};
 use diff::{FileChange, FileKind, MoveSyntax, moved_in};
+
+type FunctionKey = (String, u32);
 
 struct Touched {
     function: Function,
     status: Status,
 }
 
-struct Reading<'a> {
-    languages: &'a mut [Box<dyn Language>],
+struct Reading {
     changes: IndexMap<String, FileChange>,
     moved: IndexSet<(String, u32)>,
-    touched: IndexMap<(String, u32), Touched>,
-    calls: IndexMap<(String, u32), Vec<Call>>,
+    touched: IndexMap<FunctionKey, Touched>,
+    calls: IndexMap<FunctionKey, Vec<Call>>,
+    language_of: IndexMap<String, &'static str>,
     not_read: IndexMap<String, String>,
-    read_paths: IndexSet<String>,
+    counted: IndexSet<String>,
 }
 
-fn language_of(languages: &[Box<dyn Language>], path: &str) -> Option<usize> {
-    languages.iter().position(|language| language.owns(path))
+#[derive(Default)]
+struct LanguageReading {
+    touched: IndexMap<String, Vec<(FunctionKey, Touched)>>,
+    calls: IndexMap<FunctionKey, Vec<Call>>,
+    not_read: IndexMap<String, String>,
+}
+
+#[derive(Default)]
+struct Tally {
+    functions: Vec<Status>,
+    files: Vec<Status>,
+    added: usize,
+    removed: usize,
 }
 
 fn file_status(kind: FileKind) -> Status {
@@ -45,7 +53,7 @@ fn moved_lines(repo: &dyn Repo, change: &FileChange) -> Result<Vec<(String, u32)
     }
     let (Some(before), Some(after)) = (
         repo.older_lines(&change.path)?,
-        repo.folder_lines(&change.path)?,
+        repo.newer_lines(&change.path)?,
     ) else {
         return Ok(Vec::new());
     };
@@ -61,53 +69,14 @@ fn moved_lines(repo: &dyn Repo, change: &FileChange) -> Result<Vec<(String, u32)
     Ok(lines)
 }
 
-fn key_of(function: &Function) -> (String, u32) {
+fn key_of(function: &Function) -> FunctionKey {
     (function.path.clone(), function.name_line)
-}
-
-fn label_of(function: &Function) -> String {
-    if function.name.contains('(') {
-        format!("`{}`", function.name)
-    } else {
-        format!("`{}()`", function.name)
-    }
 }
 
 fn folder_of(path: &str) -> String {
     path.rsplit_once('/')
         .map_or(path, |(folder, _)| folder)
         .to_string()
-}
-
-fn combined(statuses: &[Status]) -> Status {
-    if statuses.is_empty() || statuses.iter().all(|status| *status == Status::Same) {
-        Status::Same
-    } else if statuses.iter().all(|status| *status == Status::New) {
-        Status::New
-    } else {
-        Status::Changed
-    }
-}
-
-fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_matches('-').to_string()
-}
-
-type FunctionKey = (String, u32);
-
-#[derive(Default)]
-struct LanguageReading {
-    touched: IndexMap<String, Vec<(FunctionKey, Touched)>>,
-    calls: IndexMap<(String, u32), Vec<Call>>,
-    not_read: IndexMap<String, String>,
 }
 
 fn touched_in(change: &FileChange, functions: Vec<Function>) -> Vec<(FunctionKey, Touched)> {
@@ -127,8 +96,8 @@ fn touched_in(change: &FileChange, functions: Vec<Function>) -> Vec<(FunctionKey
         .collect()
 }
 
-fn read_language(
-    language: &mut dyn Language,
+fn read_language<L: Language + ?Sized>(
+    language: &mut L,
     changes: &IndexMap<String, FileChange>,
     paths: Vec<&String>,
 ) -> LanguageReading {
@@ -167,24 +136,26 @@ fn read_language(
     read
 }
 
-impl Reading<'_> {
-    fn read_languages(&mut self) {
+impl Reading {
+    fn read_languages<L: Language + ?Sized>(&mut self, languages: &mut [Box<L>]) {
         let changes = &self.changes;
-        let mut paths_of: Vec<Vec<&String>> = vec![Vec::new(); self.languages.len()];
+        let mut paths_of: Vec<Vec<&String>> = vec![Vec::new(); languages.len()];
         for (path, change) in changes {
-            if change.kind == FileKind::Deleted {
+            let Some(index) = languages.iter().position(|language| language.owns(path)) else {
+                continue;
+            };
+            self.language_of
+                .insert(path.clone(), languages[index].name());
+            if languages[index].is_test(path) {
                 continue;
             }
-            if let Some(index) = language_of(self.languages, path)
-                && !self.languages[index].is_test(path)
-            {
+            self.counted.insert(path.clone());
+            if change.kind != FileKind::Deleted {
                 paths_of[index].push(path);
-                self.read_paths.insert(path.clone());
             }
         }
         let reads: Vec<LanguageReading> = std::thread::scope(|scope| {
-            let running: Vec<_> = self
-                .languages
+            let running: Vec<_> = languages
                 .iter_mut()
                 .zip(paths_of)
                 .filter(|(_, paths)| !paths.is_empty())
@@ -243,18 +214,20 @@ impl Reading<'_> {
         }
     }
 
-    fn function_status(&self, function: &Function) -> Status {
-        self.touched
-            .get(&key_of(function))
-            .map_or(Status::Same, |touched| touched.status)
-    }
-
     fn components(&self) -> Components {
-        let mut folders: IndexMap<String, Vec<Status>> = IndexMap::new();
+        let mut folders: IndexMap<String, Tally> = IndexMap::new();
+        for path in &self.counted {
+            let change = &self.changes[path];
+            let tally = folders.entry(folder_of(path)).or_default();
+            tally.files.push(file_status(change.kind));
+            tally.added += change.added.len();
+            tally.removed += change.removed.len();
+        }
         for touched in self.touched.values() {
             folders
                 .entry(folder_of(&touched.function.path))
                 .or_default()
+                .functions
                 .push(touched.status);
         }
         let mut uses: IndexMap<(String, String), Vec<Status>> = IndexMap::new();
@@ -274,27 +247,16 @@ impl Reading<'_> {
         }
         folders.sort_keys();
         uses.sort_keys();
-        let mut tallies: HashMap<String, (usize, usize)> = HashMap::new();
-        for path in &self.read_paths {
-            let change = &self.changes[path];
-            let tally = tallies.entry(folder_of(path)).or_default();
-            tally.0 += change.added.len();
-            tally.1 += change.removed.len();
-        }
         Components {
             boxes: folders
                 .into_iter()
-                .map(|(folder, statuses)| {
-                    let (added, removed) = tallies.get(&folder).copied().unwrap_or_default();
-                    (folder, statuses, added, removed)
-                })
-                .map(|(folder, statuses, added, removed)| Component {
-                    lines: added + removed,
-                    added,
-                    removed,
+                .map(|(folder, tally)| Component {
                     folder,
-                    status: combined(&statuses),
-                    changed: statuses.len(),
+                    status: tally.status(),
+                    changed: tally.functions.len(),
+                    lines: tally.added + tally.removed,
+                    added: tally.added,
+                    removed: tally.removed,
                 })
                 .collect(),
             uses: uses
@@ -302,7 +264,7 @@ impl Reading<'_> {
                 .map(|((from, to), statuses)| Uses {
                     from,
                     to,
-                    status: combined(&statuses),
+                    status: Status::combined(&statuses),
                     calls: statuses.len(),
                 })
                 .collect(),
@@ -310,131 +272,13 @@ impl Reading<'_> {
     }
 }
 
-struct Drawing {
-    lifelines: IndexMap<String, (Lifeline, Vec<Status>, String)>,
-    events: Vec<Event>,
-    reached: IndexSet<(String, u32)>,
-    files: IndexSet<String>,
-}
-
-impl Drawing {
-    fn lifeline(&mut self, function: &Function, status: Status) -> String {
-        let holder = function.holder();
-        let id = slug(&holder);
-        self.files.insert(function.path.clone());
-        let file = function.path.rsplit('/').next().unwrap_or(&function.path);
-        let subtitle = match &function.container {
-            Some(container) if !file.starts_with(container.as_str()) => file.to_string(),
-            _ => String::new(),
-        };
-        let entry = self.lifelines.entry(id.clone()).or_insert_with(|| {
-            (
-                Lifeline {
-                    id: id.clone(),
-                    title: holder,
-                    subtitle,
-                    status: Status::Same,
-                },
-                Vec::new(),
-                function.name.clone(),
-            )
-        });
-        entry.1.push(status);
-        id
-    }
-
-    fn walk(&mut self, reading: &Reading<'_>, function: &Function) {
-        let key = key_of(function);
-        self.reached.insert(key.clone());
-        let from = self.lifeline(function, reading.function_status(function));
-        for call in reading.calls.get(&key).into_iter().flatten() {
-            let status = reading.call_status(function, call);
-            let to = self.lifeline(&call.target, reading.function_status(&call.target));
-            let refs = vec![format!("{}:{}", function.path, call.line)];
-            if from == to {
-                self.events.push(Event::SelfCall {
-                    on: from.clone(),
-                    label: label_of(&call.target),
-                    refs,
-                    status,
-                    key: false,
-                });
-            } else {
-                self.events.push(Event::Call {
-                    from: from.clone(),
-                    to: to.clone(),
-                    label: label_of(&call.target),
-                    refs,
-                    status,
-                    key: false,
-                    via: None,
-                });
-            }
-            let target = key_of(&call.target);
-            if reading.touched.contains_key(&target) && !self.reached.contains(&target) {
-                let target_function = reading.touched[&target].function.clone();
-                self.walk(reading, &target_function);
-            }
-        }
-    }
-
-    fn finished_lifelines(&self) -> Vec<Lifeline> {
-        self.lifelines
-            .values()
-            .map(|(lifeline, statuses, _)| {
-                let status = if !statuses.is_empty() && statuses.iter().all(|s| *s == Status::New) {
-                    Status::New
-                } else if statuses
-                    .iter()
-                    .any(|s| matches!(s, Status::New | Status::Changed | Status::Moved))
-                {
-                    Status::Changed
-                } else {
-                    Status::Same
-                };
-                Lifeline {
-                    status,
-                    ..lifeline.clone()
-                }
-            })
-            .collect()
-    }
-
-    fn overview_row(&self, sequence: &Sequence) -> OverviewRow {
-        let boxes = sequence
-            .lifelines
-            .iter()
-            .enumerate()
-            .map(|(slot, lifeline)| OverviewBox {
-                id: lifeline.id.clone(),
-                title: lifeline.title.clone(),
-                subtitle: format!(".{}", self.lifelines[&lifeline.id].2),
-                status: lifeline.status,
-                key: false,
-                slot: Some(slot),
-            })
-            .collect();
-        let mut seen: IndexSet<(String, String)> = IndexSet::new();
-        let mut edges = Vec::new();
-        for event in &sequence.events {
-            if let Event::Call {
-                from, to, label, ..
-            } = event
-                && seen.insert((from.clone(), to.clone()))
-            {
-                edges.push(OverviewEdge {
-                    from: from.clone(),
-                    to: to.clone(),
-                    label: label.clone(),
-                    style: EdgeStyle::Plain,
-                });
-            }
-        }
-        OverviewRow {
-            sequence: sequence.id.clone(),
-            label: format!("At `{}`", sequence.name),
-            boxes,
-            edges,
+impl Tally {
+    fn status(&self) -> Status {
+        let only_adds_functions =
+            self.removed == 0 && Status::combined(&self.functions) == Status::New;
+        match Status::combined(&self.files) {
+            Status::Changed if only_adds_functions => Status::New,
+            files => files,
         }
     }
 }
@@ -459,127 +303,47 @@ pub fn listed(repo: &dyn Repo) -> Result<Listed, PortError> {
             removed: change.removed.len(),
             language: None,
             not_read: None,
+            renamed_from: change.renamed_from.clone(),
             untracked: change.untracked,
         })
         .collect();
     Ok(Listed { changes, files })
 }
 
-fn read<'a>(
+pub fn change_set<L: Language + ?Sized>(
     repo: &dyn Repo,
-    languages: &'a mut [Box<dyn Language>],
+    languages: &mut [Box<L>],
     listed: Listed,
-) -> Result<(Reading<'a>, Vec<ChangedFile>), PortError> {
+) -> Result<ChangeSet, PortError> {
     let Listed { changes, files } = listed;
     let mut moved = IndexSet::new();
     for change in changes.values() {
         moved.extend(moved_lines(repo, change)?);
     }
     let mut reading = Reading {
-        languages,
         changes,
         moved,
         touched: IndexMap::new(),
         calls: IndexMap::new(),
+        language_of: IndexMap::new(),
         not_read: IndexMap::new(),
-        read_paths: IndexSet::new(),
+        counted: IndexSet::new(),
     };
-    reading.read_languages();
-    let files: Vec<ChangedFile> = files
+    reading.read_languages(languages);
+    let files = files
         .into_iter()
         .map(|file| ChangedFile {
-            language: language_of(reading.languages, &file.path)
-                .map(|index| reading.languages[index].name().to_string()),
+            language: reading
+                .language_of
+                .get(&file.path)
+                .map(|name| (*name).to_string()),
             not_read: reading.not_read.get(&file.path).cloned(),
             ..file
         })
         .collect();
-    Ok((reading, files))
-}
-
-pub fn change_set(
-    repo: &dyn Repo,
-    languages: &mut [Box<dyn Language>],
-    listed: Listed,
-) -> Result<ChangeSet, PortError> {
-    let (reading, files) = read(repo, languages, listed)?;
     Ok(ChangeSet {
         compared: repo.compared()?,
         files,
         change_map: reading.components(),
     })
-}
-
-pub fn build(repo: &dyn Repo, languages: &mut [Box<dyn Language>]) -> Result<Sequences, PortError> {
-    let (reading, files) = read(repo, languages, listed(repo)?)?;
-    let called: IndexSet<(String, u32)> = reading
-        .calls
-        .iter()
-        .flat_map(|(caller, calls)| {
-            calls
-                .iter()
-                .map(key_of_call)
-                .filter(move |target| target != caller)
-        })
-        .filter(|target| reading.touched.contains_key(target))
-        .collect();
-    let mut entries: Vec<(String, u32)> = reading
-        .touched
-        .keys()
-        .filter(|key| !called.contains(*key))
-        .cloned()
-        .collect();
-    let mut covered: IndexSet<(String, u32)> = IndexSet::new();
-    let mut sequences = Vec::new();
-    let mut rows = Vec::new();
-    let mut next = 0;
-    loop {
-        let entry = if next < entries.len() {
-            entries[next].clone()
-        } else if let Some(left) = reading.touched.keys().find(|key| !covered.contains(*key)) {
-            entries.push(left.clone());
-            left.clone()
-        } else {
-            break;
-        };
-        next += 1;
-        if covered.contains(&entry) {
-            continue;
-        }
-        let touched = &reading.touched[&entry];
-        let function = touched.function.clone();
-        let mut drawing = Drawing {
-            lifelines: IndexMap::new(),
-            events: Vec::new(),
-            reached: IndexSet::new(),
-            files: IndexSet::new(),
-        };
-        drawing.walk(&reading, &function);
-        covered.extend(drawing.reached.iter().cloned());
-        let sequence = Sequence {
-            id: format!("s{}", sequences.len() + 1),
-            name: format!("{}.{}", function.holder(), function.name),
-            entry: format!("{}:{}", function.path, function.name_line),
-            added: touched.status == Status::New,
-            lifelines: drawing.finished_lifelines(),
-            events: drawing.events.clone(),
-            files: drawing.files.iter().cloned().collect(),
-        };
-        rows.push(drawing.overview_row(&sequence));
-        sequences.push(sequence);
-    }
-    Ok(Sequences {
-        compared: repo.compared()?,
-        files,
-        components: reading.components(),
-        sequences,
-        overview: Overview {
-            rows,
-            links: Vec::new(),
-        },
-    })
-}
-
-fn key_of_call(call: &Call) -> (String, u32) {
-    key_of(&call.target)
 }
