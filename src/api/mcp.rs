@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use crate::api::client;
 use crate::api::dto::protocol::{SERVER_NAME, ToolReply, instructions, tools};
-use crate::common::lock::locked;
 use crate::common::paths::Paths;
+use language_servers::locked;
 
 const SUPPORTED_REVISIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const METHOD_NOT_FOUND: i64 = -32601;

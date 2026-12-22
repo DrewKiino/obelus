@@ -4,13 +4,11 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::common::lock::{locked, waited};
+use crate::lock::{locked, waited};
 use indexmap::{IndexMap, IndexSet};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
-use uml::{Call, Function, PortError};
-
-use crate::domain::ports::{Halt, Place, PlaceKind, Places};
+use uml::{Call, Function, Halt, Place, PlaceKind, Places, PortError};
 
 const PLACE_TEXT_LIMIT: usize = 200;
 const PATH_KEEPS: &AsciiSet = &CONTROLS
@@ -36,6 +34,7 @@ const SYMBOL_HOLDER_KINDS: [u64; 7] = [2, 3, 5, 10, 11, 19, 23];
 pub struct ServerSpec {
     pub language_id: fn(&str) -> &'static str,
     pub command: Vec<String>,
+    pub environment: Vec<(String, String)>,
     pub initialization_options: Value,
     pub ready: Readiness,
 }
@@ -236,6 +235,7 @@ impl LspServer {
             .ok_or_else(|| PortError("no language server command".into()))?;
         let mut child = Command::new(program)
             .args(arguments)
+            .envs(spec.environment.iter().cloned())
             .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

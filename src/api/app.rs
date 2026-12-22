@@ -20,7 +20,7 @@ use crate::common::paths::Paths;
 use crate::infra::git::GitRepos;
 use crate::infra::highlight::TreeSitter;
 use crate::infra::history::GitHistories;
-use crate::infra::language::LanguageServers;
+use crate::infra::languages::LanguageServers;
 use crate::infra::login_path;
 use crate::infra::settings::SqliteSettings;
 use crate::infra::store::SqliteStore;

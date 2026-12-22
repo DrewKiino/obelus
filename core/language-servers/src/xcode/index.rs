@@ -6,9 +6,13 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use uml::PortError;
 
-use super::{fingerprint, written};
+use super::{fingerprint, shell_words, written};
 
 const RECORD_FILE: &str = "indexed.json";
+const SOURCE_ENDING: &str = ".swift";
+const SOURCES_FILE: &str = "sources.txt";
+const UNITS_FILE: &str = "units.txt";
+const FASTER_IN_ONE_PASS: usize = 40;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Record {
@@ -72,10 +76,13 @@ fn first_error(output: &[u8]) -> String {
         .unwrap_or_else(|| "the compiler stopped without naming an error".to_string())
 }
 
+fn unit_of(file: &Path, folders: &Folders) -> PathBuf {
+    let name = fingerprint(&[&file.to_string_lossy()]);
+    folders.units.join(format!("{name}.o"))
+}
+
 fn index_one(arguments: &[String], file: &Path, folders: &Folders) -> Option<String> {
-    let unit = folders
-        .units
-        .join(format!("{}.o", fingerprint(&[&file.to_string_lossy()])));
+    let unit = unit_of(file, folders);
     let (program, rest) = arguments.split_first()?;
     let output = Command::new(program)
         .args(rest)
@@ -94,6 +101,64 @@ fn index_one(arguments: &[String], file: &Path, folders: &Folders) -> Option<Str
         Ok(output) => Some(first_error(&output.stderr)),
         Err(error) => Some(format!("{program} could not start: {error}")),
     }
+}
+
+fn listed(path: PathBuf, lines: impl Iterator<Item = String>) -> Result<String, PortError> {
+    written(&path, &lines.collect::<Vec<_>>().join("\n"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+fn whole_module_command(arguments: &[String], folders: &Folders) -> Option<Vec<String>> {
+    let (program, rest) = arguments.split_first()?;
+    let output = Command::new(program)
+        .args(rest)
+        .args(["-whole-module-optimization", "-typecheck", "-###"])
+        .arg("-index-store-path")
+        .arg(&folders.store)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let printed = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut jobs = printed.lines().filter(|line| !line.trim().is_empty());
+    let only_job = jobs.next()?;
+    jobs.next().is_none().then(|| shell_words(only_job))
+}
+
+fn index_in_one_pass(
+    arguments: &[String],
+    files: &[PathBuf],
+    folders: &Folders,
+) -> Option<Vec<(PathBuf, Indexed)>> {
+    let mut command = whole_module_command(arguments, folders)?;
+    let compiled: Vec<String> = arguments
+        .iter()
+        .filter(|argument| argument.ends_with(SOURCE_ENDING))
+        .cloned()
+        .collect();
+    let units = compiled.iter().map(|file| {
+        let unit = unit_of(Path::new(file), folders);
+        unit.to_string_lossy().to_string()
+    });
+    let units = listed(folders.units.join(UNITS_FILE), units).ok()?;
+    if let Some(at) = command.iter().position(|word| word == "-filelist") {
+        let sources = listed(folders.units.join(SOURCES_FILE), compiled.into_iter()).ok()?;
+        *command.get_mut(at + 1)? = sources;
+    }
+    let before: Vec<Indexed> = files
+        .iter()
+        .map(|file| Indexed {
+            stamp: stamp(file),
+            failed: None,
+        })
+        .collect();
+    let (program, rest) = command.split_first()?;
+    let output = Command::new(program)
+        .args(rest)
+        .args(["-index-unit-output-path-filelist", &units])
+        .output()
+        .ok()?;
+    let indexed = files.iter().cloned().zip(before).collect();
+    output.status.success().then_some(indexed)
 }
 
 fn index_all(
@@ -167,7 +232,11 @@ pub fn refresh(
         .cloned()
         .collect();
     let changed = wiped || !stale.is_empty();
-    for (file, indexed) in index_all(arguments, stale, folders) {
+    let in_one_pass = (stale.len() > FASTER_IN_ONE_PASS)
+        .then(|| index_in_one_pass(arguments, &stale, folders))
+        .flatten();
+    let indexed = in_one_pass.unwrap_or_else(|| index_all(arguments, stale, folders));
+    for (file, indexed) in indexed {
         record.files.insert(file, indexed);
     }
     if changed {

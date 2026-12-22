@@ -10,7 +10,6 @@ use uml::{Listed, PortError};
 
 use crate::api::dto::history::{HistoryCommit, HistoryPage};
 use crate::api::dto::shown::{Shown, Started};
-use crate::common::lock::{locked, waited};
 use crate::domain::build::Built;
 use crate::domain::graph::{LaidOutCommit, OwnFirst, laid_out_rows, own_first};
 use crate::domain::ports::{
@@ -19,6 +18,7 @@ use crate::domain::ports::{
 };
 use crate::domain::review::{REVIEW_CONTEXT_LINES, paint};
 use crate::domain::watch::{Reading, Shared, SharedLanguages, Signal, Watch};
+use language_servers::{locked, waited};
 
 pub struct Ports {
     pub store: Box<dyn Store>,

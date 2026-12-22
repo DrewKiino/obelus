@@ -1642,6 +1642,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "language-servers"
+version = "0.1.0"
+dependencies = [
+ "indexmap 2.15.0",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "uml",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1933,13 +1944,13 @@ dependencies = [
 
 [[package]]
 name = "obelus"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "diff",
  "draw",
  "indexmap 2.15.0",
+ "language-servers",
  "notify",
- "percent-encoding",
  "regex",
  "rusqlite",
  "serde",

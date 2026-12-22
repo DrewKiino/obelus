@@ -1,35 +1,7 @@
-use std::sync::{Arc, Mutex, PoisonError};
-
 use serde::{Deserialize, Serialize};
-use uml::{Language, PortError, Repo};
+use uml::{Halt, LanguageServer, PortError, Repo};
 
 use super::review::{FileDiff, LineTokens};
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Place {
-    pub path: String,
-    pub line: u32,
-    pub column: u32,
-    pub inside: bool,
-    pub text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PlaceKind {
-    Definition,
-    Callers,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Places {
-    pub kind: PlaceKind,
-    pub places: Vec<Place>,
-}
-
-pub trait LanguageServer: Language {
-    fn places(&mut self, path: &str, line: u32, column: u32) -> Result<Places, PortError>;
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Liveness {
@@ -237,43 +209,4 @@ pub trait Repos: Send + Sync {
 
 pub trait Languages: Send + Sync {
     fn for_folder(&self, folder: &std::path::Path, halt: &Halt) -> Vec<Box<dyn LanguageServer>>;
-}
-
-type Stop = Box<dyn Fn() + Send + Sync>;
-
-#[derive(Default)]
-struct Halting {
-    halted: Mutex<bool>,
-    stops: Mutex<Vec<Stop>>,
-}
-
-#[derive(Clone, Default)]
-pub struct Halt(Arc<Halting>);
-
-impl Halt {
-    pub fn halted(&self) -> bool {
-        *self.0.halted.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn on_halt(&self, stop: Stop) {
-        let halted = self.0.halted.lock().unwrap_or_else(PoisonError::into_inner);
-        if *halted {
-            stop();
-            return;
-        }
-        self.0
-            .stops
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(stop);
-    }
-
-    pub fn halt(&self) {
-        *self.0.halted.lock().unwrap_or_else(PoisonError::into_inner) = true;
-        let stops =
-            std::mem::take(&mut *self.0.stops.lock().unwrap_or_else(PoisonError::into_inner));
-        for stop in stops {
-            stop();
-        }
-    }
 }

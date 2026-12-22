@@ -1,9 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Language, PortError};
-
-use crate::domain::ports::{Halt, LanguageServer, Places};
+use uml::{Call, Function, Halt, Language, LanguageServer, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 use super::xcode::{Xcode, holds_xcode_project};
@@ -11,6 +9,12 @@ use super::xcode::{Xcode, holds_xcode_project};
 const PACKAGE_MANIFEST: &str = "Package.swift";
 const PACKAGE_TESTS_FOLDER: &str = "Tests";
 const ACCESSOR_PREFIXES: [&str; 2] = ["getter:", "setter:"];
+
+#[derive(Clone, Debug)]
+pub struct SwiftFolders {
+    pub packages: PathBuf,
+    pub indexes: PathBuf,
+}
 
 pub struct Swift {
     folder: PathBuf,
@@ -29,12 +33,12 @@ fn holder_name(symbol: &str) -> String {
 }
 
 impl Swift {
-    pub fn new(folder: &Path, cache: &Path, halt: &Halt) -> Swift {
+    pub fn new(folder: &Path, folders: &SwiftFolders, halt: &Halt) -> Swift {
         Swift {
             folder: folder.to_path_buf(),
             halt: halt.clone(),
             server: None,
-            xcode: Xcode::new(folder, cache, halt),
+            xcode: Xcode::new(folder, folders, halt),
         }
     }
 
@@ -80,6 +84,7 @@ impl Swift {
                 ServerSpec {
                     language_id: |_| "swift",
                     command: vec!["sourcekit-lsp".into()],
+                    environment: Vec::new(),
                     initialization_options: json!({}),
                     ready: Readiness::Synchronized,
                 },

@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::common::lock::locked;
 use indexmap::IndexMap;
+use language_servers::locked;
 use rusqlite::{Connection, params};
 use uml::PortError;
 

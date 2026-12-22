@@ -2,10 +2,10 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
-use uml::ChangedFile;
+use uml::{ChangedFile, Halt, LanguageServer};
 
 use super::build::Built;
-use super::ports::{Checkout, Halt, LanguageServer, WatchRecord};
+use super::ports::{Checkout, WatchRecord};
 
 #[derive(Default)]
 pub struct Reading {

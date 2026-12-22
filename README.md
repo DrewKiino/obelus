@@ -137,18 +137,19 @@ src/            the Obelus app, which is also the obelus command
   api/          the app and its window, CLI, MCP server, local socket
   service/      the engine: watches and builds
   domain/       watch and build records, file diffs, the traits of the app
-  infra/        git, file watcher, SQLite store, language servers, highlights
+  infra/        git, file watcher, SQLite store, highlights
 page/           the page in the window (HTML, CSS, JS), built into the binary
 icons/          the app icon (AppIcon.icon) and the menu bar icon
 
-core/draw       turns the change map into SVG
+core/language-servers   asks the language server of each language for functions and calls
+core/draw               turns the change map into SVG
+   │ both use
+core/uml                the call graph, and the change map from it
    │ uses
-core/uml        the call graph, and the change map from it
-   │ uses
-core/diff       reads git diffs, finds the lines that match and that moved
+core/diff               reads git diffs, finds the lines that match and that moved
 ```
 
-The `core` crates do no input or output. The binary gives them git and the language servers through the traits in `core/uml/src/ports.rs`.
+`core/diff`, `core/uml` and `core/draw` do no input or output. The binary gives them git and the language servers through the traits in `core/uml`.
 
 Obelus keeps its data in `~/Library/Application Support/Obelus`.
 

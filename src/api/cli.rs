@@ -4,16 +4,16 @@ use std::path::PathBuf;
 use draw::Fonts;
 use serde_json::{Value, json};
 
+use uml::Halt;
+
 use crate::api::dto::protocol::{
     LIST_WATCHES, READ_CHANGES, SET_DIFF, START_WATCHING, STOP_WATCHING,
 };
 use crate::api::{client, mcp};
 use crate::common::paths::Paths;
-use crate::domain::ports::{
-    Checkout, CommitSeries, Comparison, Halt, Languages, RangeDiff, Series,
-};
+use crate::domain::ports::{Checkout, CommitSeries, Comparison, Languages, RangeDiff, Series};
 use crate::infra::git::GitRepo;
-use crate::infra::language::LanguageServers;
+use crate::infra::languages::LanguageServers;
 
 fn asked(paths: &Paths, tool: &str, arguments: Value) -> Result<String, String> {
     let reply = client::call(paths, tool, arguments)?;

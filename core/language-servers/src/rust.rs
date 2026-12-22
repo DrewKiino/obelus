@@ -2,9 +2,7 @@ use std::path::{Path, PathBuf};
 
 use indexmap::IndexSet;
 use serde_json::json;
-use uml::{Call, Function, Language, PortError};
-
-use crate::domain::ports::{Halt, LanguageServer, Places};
+use uml::{Call, Function, Halt, Language, LanguageServer, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
@@ -83,6 +81,7 @@ impl Rust {
                 ServerSpec {
                     language_id: |_| "rust",
                     command: vec!["rust-analyzer".into()],
+                    environment: Vec::new(),
                     initialization_options: json!({
                         "linkedProjects": linked,
                         "files": {"watcher": "server"},

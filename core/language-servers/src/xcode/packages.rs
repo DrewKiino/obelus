@@ -9,7 +9,7 @@ use uml::PortError;
 use super::project::{Target, XcodeProject};
 use super::{Toolchain, fingerprint, shell_words, written};
 
-const STAND_IN_PACKAGE: &str = "ObelusPackages";
+const STAND_IN_PACKAGE: &str = "AppPackages";
 const STAND_IN_TARGET: &str = "Packages";
 const FLAGS_FILE: &str = "flags.json";
 const KEPT_WITH_VALUE: [&str; 9] = [
@@ -243,7 +243,7 @@ fn trim(folder: &Path, target: &Target, flags: &[String]) -> Result<(), PortErro
 }
 
 pub fn search_paths(
-    cache: &Path,
+    packages_folder: &Path,
     project: &XcodeProject,
     target: &Target,
     toolchain: &Toolchain,
@@ -266,7 +266,7 @@ pub fn search_paths(
         &toolchain.compiler,
         &toolchain.sdk(target.platform)?,
     ]);
-    let folder: PathBuf = cache.join("packages").join(&key);
+    let folder: PathBuf = packages_folder.join(&key);
     std::fs::create_dir_all(&folder)
         .map_err(|error| PortError(format!("{}: {error}", folder.display())))?;
     let lock = File::create(folder.with_extension("lock"))

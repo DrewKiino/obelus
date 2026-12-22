@@ -1,17 +1,30 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Language, PortError};
-
-use crate::domain::ports::{Halt, LanguageServer, Places};
+use uml::{Call, Function, Halt, Language, LanguageServer, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
 const EXTENSIONS: [&str; 2] = [".kt", ".kts"];
 const TEST_SOURCE_SETS: [&str; 2] = ["test", "androidTest"];
 
+pub struct KotlinServer {
+    pub command: Vec<String>,
+    pub environment: Vec<(String, String)>,
+}
+
+impl Default for KotlinServer {
+    fn default() -> KotlinServer {
+        KotlinServer {
+            command: vec!["kotlin-lsp".into(), "--stdio".into()],
+            environment: Vec::new(),
+        }
+    }
+}
+
 pub struct Kotlin {
     folder: PathBuf,
+    start: KotlinServer,
     halt: Halt,
     server: Option<LspServer>,
 }
@@ -25,9 +38,10 @@ fn language_id(_path: &str) -> &'static str {
 }
 
 impl Kotlin {
-    pub fn new(folder: &Path, halt: &Halt) -> Kotlin {
+    pub fn new(folder: &Path, start: KotlinServer, halt: &Halt) -> Kotlin {
         Kotlin {
             folder: folder.to_path_buf(),
+            start,
             halt: halt.clone(),
             server: None,
         }
@@ -39,7 +53,8 @@ impl Kotlin {
                 &self.folder,
                 ServerSpec {
                     language_id,
-                    command: vec!["kotlin-lsp".into(), "--stdio".into()],
+                    command: self.start.command.clone(),
+                    environment: self.start.environment.clone(),
                     initialization_options: json!({}),
                     ready: Readiness::Imported,
                 },

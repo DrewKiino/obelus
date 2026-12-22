@@ -8,11 +8,10 @@ use std::process::Command;
 
 use indexmap::IndexMap;
 use serde_json::json;
-use uml::PortError;
-
-use crate::domain::ports::Halt;
+use uml::{Halt, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
+use super::swift::SwiftFolders;
 use project::{Platform, Target, XcodeProject};
 
 const XCODE_PROJECT_EXTENSION: &str = "xcodeproj";
@@ -191,7 +190,7 @@ struct ProjectState {
 pub struct Xcode {
     folder: PathBuf,
     halt: Halt,
-    cache: PathBuf,
+    folders: SwiftFolders,
     toolchain: Option<Toolchain>,
     projects: IndexMap<PathBuf, ProjectState>,
 }
@@ -271,11 +270,11 @@ fn database(project: &XcodeProject, target: &Target, arguments: &[String], store
 }
 
 impl Xcode {
-    pub fn new(folder: &Path, cache: &Path, halt: &Halt) -> Xcode {
+    pub fn new(folder: &Path, folders: &SwiftFolders, halt: &Halt) -> Xcode {
         Xcode {
             folder: folder.to_path_buf(),
             halt: halt.clone(),
-            cache: cache.to_path_buf(),
+            folders: folders.clone(),
             toolchain: None,
             projects: IndexMap::new(),
         }
@@ -358,7 +357,7 @@ impl Xcode {
                 .targets
                 .entry(target_name.clone())
                 .or_insert_with(|| TargetState {
-                    folder: self.cache.join("projects").join(fingerprint(&[
+                    folder: self.folders.indexes.join(fingerprint(&[
                         &project.path.to_string_lossy(),
                         &target.name,
                     ])),
@@ -368,7 +367,7 @@ impl Xcode {
                 });
         let failed = prepare(
             &self.folder,
-            &self.cache,
+            &self.folders.packages,
             project,
             target,
             toolchain,
@@ -387,7 +386,7 @@ impl Xcode {
 
 fn prepare(
     watch_folder: &Path,
-    cache: &Path,
+    packages_folder: &Path,
     project: &XcodeProject,
     target: &Target,
     toolchain: &Toolchain,
@@ -408,7 +407,15 @@ fn prepare(
     {
         return Err(PortError(reason.clone()));
     }
-    let outcome = refresh(watch_folder, cache, project, target, toolchain, state, halt);
+    let outcome = refresh(
+        watch_folder,
+        packages_folder,
+        project,
+        target,
+        toolchain,
+        state,
+        halt,
+    );
     state.prepared = Some(Prepared {
         inputs,
         outcome: outcome.clone().map_err(|error| error.0),
@@ -418,14 +425,14 @@ fn prepare(
 
 fn refresh(
     watch_folder: &Path,
-    cache: &Path,
+    packages_folder: &Path,
     project: &XcodeProject,
     target: &Target,
     toolchain: &Toolchain,
     state: &mut TargetState,
     halt: &Halt,
 ) -> Result<IndexMap<PathBuf, String>, PortError> {
-    let package_flags = packages::search_paths(cache, project, target, toolchain)?;
+    let package_flags = packages::search_paths(packages_folder, project, target, toolchain)?;
     let symbols = state.folder.join(SYMBOLS_FILE);
     let symbols_text = assets::symbols(&target.asset_catalogs, target.platform);
     written(&symbols, &symbols_text)?;
@@ -434,10 +441,14 @@ fn refresh(
     let mut sources = target.sources.clone();
     sources.retain(|source| source.is_file());
     let refreshed = index::refresh(&arguments, &symbols_text, &sources, &folders)?;
-    let database_text = database(project, target, &arguments, &folders.store);
-    let database_key = fingerprint(&[&database_text]);
+    let database_key = fingerprint(&[
+        &arguments.join("\n"),
+        &folders.store.to_string_lossy(),
+        &project.folder.to_string_lossy(),
+    ]);
     let database_folder = state.folder.join(DATABASE_FOLDER);
     if database_key != state.database_key {
+        let database_text = database(project, target, &arguments, &folders.store);
         written(&database_folder.join(DATABASE_FILE), &database_text)?;
         state.database_key = database_key;
         state.server = None;
@@ -459,6 +470,7 @@ fn refresh(
                         .to_string_lossy()
                         .to_string(),
                 ],
+                environment: Vec::new(),
                 initialization_options: json!({
                     "index": {
                         "indexStorePath": folders.store,

@@ -1,9 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use uml::{Call, Function, Language, PortError};
-
-use crate::domain::ports::{Halt, LanguageServer, Places};
+use uml::{Call, Function, Halt, Language, LanguageServer, Places, PortError};
 
 use super::lsp::{LspServer, Readiness, ServerSpec};
 
@@ -44,6 +42,7 @@ impl TypeScript {
                 ServerSpec {
                     language_id,
                     command: vec!["tsc".into(), "--lsp".into(), "--stdio".into()],
+                    environment: Vec::new(),
                     initialization_options: json!({}),
                     ready: Readiness::Initialized,
                 },
