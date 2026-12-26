@@ -7,6 +7,11 @@ pub const STOP_WATCHING: &str = "stop_watching";
 pub const SET_DIFF: &str = "set_diff";
 pub const READ_CHANGES: &str = "read_changes";
 pub const LIST_WATCHES: &str = "list_watches";
+pub const LIST_MACHINES: &str = "list_machines";
+pub const CONNECT_MACHINE: &str = "connect_machine";
+pub const DISCONNECT_MACHINE: &str = "disconnect_machine";
+pub const SUBSCRIBE: &str = "subscribe";
+pub const UNSUBSCRIBE: &str = "unsubscribe";
 pub const SHOW_WINDOW: &str = "show_window";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -32,7 +37,7 @@ impl ToolReply {
 }
 
 pub fn instructions() -> &'static str {
-    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed code and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them in the Obelus app. Read the changes as JSON to see which files changed and which folders call which."
+    "Obelus shows what changed in a git checkout: the diff of each changed file, and a change map of the folders with changed code and the calls between them. Calls come from each language's own language server. Start a watch on a folder with a comparison that says which changes count; Obelus keeps them current as files change and shows them in the Obelus app. Read the changes as JSON to see which files changed and which folders call which. When the user works from another machine, start the watch here, then subscribe that machine to it, and the tab opens in the Obelus there."
 }
 
 fn comparison_schema() -> Value {
@@ -59,6 +64,17 @@ fn comparison_schema() -> Value {
             }
         },
         "required": ["mode"]
+    })
+}
+
+fn subscription_schema(change: &str) -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "A watch on this machine, such as 3, or a watch of another machine as list_watches gives it, such as ajax/3."},
+            "viewer": {"type": "string", "description": format!("The connected machine that {change} a watch of this machine. Leave out when id is a watch of another machine.")}
+        },
+        "required": ["id"]
     })
 }
 
@@ -105,6 +121,29 @@ pub fn tools() -> Value {
                 "properties": {"id": {"type": "string", "description": "The id start_watching returned."}},
                 "required": ["id"]
             }
+        },
+        {
+            "name": LIST_WATCHES,
+            "description": "List the tabs that Obelus shows on this machine: its own watches and the tabs it streams from other machines. viewers names the machines that a watch streams to. With machine, list the watches of that connected machine.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"machine": {"type": "string", "description": "A connected machine from list_machines. Leave out for this machine."}}
+            }
+        },
+        {
+            "name": LIST_MACHINES,
+            "description": "List the machines whose Obelus this one is linked to, and whether each is connected now.",
+            "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
+            "name": SUBSCRIBE,
+            "description": "Open a watch as a tab in the Obelus of another machine, or open another machine's watch as a tab here. The watch streams while at least one machine shows it.",
+            "inputSchema": subscription_schema("shows")
+        },
+        {
+            "name": UNSUBSCRIBE,
+            "description": "Close a tab that subscribe opened. The watch itself continues on its own machine.",
+            "inputSchema": subscription_schema("stops showing")
         }
     ])
 }

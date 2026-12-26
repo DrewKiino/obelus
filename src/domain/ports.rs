@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use serde::{Deserialize, Serialize};
 use uml::{Halt, LanguageServer, PortError, Repo};
 
@@ -72,6 +75,7 @@ pub trait Changes: Send + Sync {
     fn watch(
         &self,
         folder: &std::path::Path,
+        streamed: Arc<AtomicBool>,
         changed: Box<dyn Fn() + Send + 'static>,
     ) -> Result<Box<dyn Send>, PortError>;
 }

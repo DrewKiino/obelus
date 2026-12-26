@@ -13,7 +13,7 @@ use tauri::{
     WebviewWindowBuilder, WindowEvent,
 };
 
-use crate::api::calls::Engine;
+use crate::api::calls::{Engine, Published};
 use crate::api::dto::protocol::SHOW_WINDOW;
 use crate::api::{client, page, socket};
 use crate::common::paths::Paths;
@@ -21,10 +21,14 @@ use crate::infra::git::GitRepos;
 use crate::infra::highlight::TreeSitter;
 use crate::infra::history::GitHistories;
 use crate::infra::languages::LanguageServers;
+use crate::infra::link_store::SqliteLinks;
 use crate::infra::login_path;
+use crate::infra::machine::own_name;
 use crate::infra::settings::SqliteSettings;
+use crate::infra::ssh::Ssh;
 use crate::infra::store::SqliteStore;
 use crate::infra::watcher::FileChanges;
+use crate::service::link_service::{LinkPorts, Links};
 use crate::service::watch_service::{Ports, Watching};
 
 pub const HELPER_FLAG: &str = "--helper";
@@ -146,6 +150,14 @@ fn add_tray(app: &App) -> tauri::Result<()> {
 
 fn engine(paths: &Paths, window_host: Arc<OnceLock<AppHandle>>) -> Result<Engine, String> {
     let store = SqliteStore::open(&paths.store()).map_err(|error| error.0)?;
+    let refresh_window: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        if let Some(app) = window_host.get() {
+            let _ = app.emit(CHANGED_EVENT, ());
+        }
+    });
+    let publishing = Arc::new(OnceLock::<Links>::new());
+    let refresh = refresh_window.clone();
+    let publish = publishing.clone();
     let watching = Watching::new(
         Ports {
             store: Box::new(store),
@@ -158,14 +170,32 @@ fn engine(paths: &Paths, window_host: Arc<OnceLock<AppHandle>>) -> Result<Engine
             histories: Box::new(GitHistories),
         },
         Box::new(move || {
-            if let Some(app) = window_host.get() {
-                let _ = app.emit(CHANGED_EVENT, ());
+            refresh();
+            if let Some(links) = publish.get() {
+                links.publish();
             }
         }),
     );
+    let links = Links::new(
+        own_name(),
+        LinkPorts {
+            store: Box::new(SqliteLinks::open(&paths.store()).map_err(|error| error.0)?),
+            dialer: Box::new(Ssh),
+            publisher: Box::new(Published {
+                watching: watching.clone(),
+            }),
+        },
+        Box::new(move || refresh_window()),
+    );
+    let _ = publishing.set(links.clone());
     watching.restore().map_err(|error| error.0)?;
     let settings = Arc::new(SqliteSettings::open(&paths.store()).map_err(|error| error.0)?);
-    Ok(Engine { watching, settings })
+    links.restore().map_err(|error| error.0)?;
+    Ok(Engine {
+        watching,
+        settings,
+        links,
+    })
 }
 
 fn hand_to_running(paths: &Paths, opening: Opening) -> Result<(), String> {
@@ -205,14 +235,19 @@ pub fn run(opening: Opening) -> Result<(), String> {
         .setup(move |app| {
             let _ = window_host.set(app.handle().clone());
             let shower = app.handle().clone();
-            socket::listen(control, move |tool, arguments| {
-                if tool == SHOW_WINDOW {
-                    let host = shower.clone();
-                    let _ = shower.run_on_main_thread(move || show_window(&host));
-                    return Ok(String::new());
-                }
-                engine.answer(tool, arguments)
-            });
+            let links = engine.links.clone();
+            socket::listen(
+                control,
+                move |tool, arguments| {
+                    if tool == SHOW_WINDOW {
+                        let host = shower.clone();
+                        let _ = shower.run_on_main_thread(move || show_window(&host));
+                        return Ok(String::new());
+                    }
+                    engine.answer(tool, arguments)
+                },
+                move |wire| links.accept(wire),
+            );
             add_tray(app)?;
             match opening {
                 Opening::Window => show_window(app.handle()),

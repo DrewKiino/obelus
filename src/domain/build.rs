@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uml::ChangeSet;
 
 #[derive(Clone)]
@@ -8,7 +8,7 @@ pub struct Built {
     pub not_read: Vec<NotRead>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NotRead {
     pub path: String,
     pub reason: String,

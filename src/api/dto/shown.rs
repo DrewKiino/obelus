@@ -1,7 +1,8 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uml::ChangedFile;
 
 use crate::domain::build::NotRead;
+use crate::domain::link::StreamState;
 use crate::domain::ports::Comparison;
 
 #[derive(Serialize)]
@@ -14,7 +15,7 @@ pub struct Started {
     pub branch: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shown {
     pub id: String,
@@ -29,4 +30,10 @@ pub struct Shown {
     pub drawn: bool,
     pub changed: Vec<ChangedFile>,
     pub not_read: Vec<NotRead>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<StreamState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub viewers: Vec<String>,
 }

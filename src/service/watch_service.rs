@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -44,6 +44,7 @@ struct Inner {
     watches: Mutex<IndexMap<String, Watch>>,
     histories: Mutex<IndexMap<String, Arc<History>>>,
     kept: Mutex<IndexMap<String, Arc<Built>>>,
+    streamed: Mutex<IndexMap<String, Arc<AtomicBool>>>,
     readings: Mutex<IndexMap<u64, PathBuf>>,
     serials: AtomicU64,
     observer: Box<dyn Fn() + Send + Sync>,
@@ -104,6 +105,39 @@ fn comparison_shown(comparison: &Comparison, compared: Option<&str>) -> String {
     match compared {
         Some(compared) => format!("{} ({compared})", comparison.label()),
         None => comparison.label(),
+    }
+}
+
+fn shown_of(watch: &Watch) -> Shown {
+    let state = locked(&watch.shared.state);
+    let latest = state
+        .outcome
+        .clone()
+        .filter(|_| state.built == state.listed);
+    let listing_error = match &state.files {
+        Some(Err(error)) => Some(error.clone()),
+        _ => None,
+    };
+    Shown {
+        id: watch.record.id.clone(),
+        folder: watch.record.folder.clone(),
+        range: comparison_shown(&watch.record.comparison, state.compared.as_deref()),
+        comparison: watch.record.comparison.clone(),
+        branch: state.branch.clone(),
+        building: state.answered < state.requested,
+        error: listing_error.or_else(|| latest.as_ref().and_then(|outcome| outcome.clone().err())),
+        version: state.listed,
+        mapped: state.built,
+        drawn: matches!(state.outcome, Some(Ok(_))),
+        changed: match &state.files {
+            Some(Ok(files)) => files.as_ref().clone(),
+            _ => Vec::new(),
+        },
+        not_read: latest
+            .and_then(Result::ok)
+            .map(|built| built.not_read.clone())
+            .unwrap_or_default(),
+        ..Shown::default()
     }
 }
 
@@ -328,7 +362,15 @@ impl Inner {
         }
     }
 
+    fn streamed_flag(&self, id: &str) -> Arc<AtomicBool> {
+        locked(&self.streamed)
+            .entry(id.to_string())
+            .or_default()
+            .clone()
+    }
+
     fn forget(&self, id: &str) {
+        locked(&self.streamed).shift_remove(id);
         let removed = locked(&self.watches).shift_remove(id);
         let _ = self.ports.store.remove(id);
         if let Some(watch) = removed {
@@ -359,6 +401,7 @@ impl Watching {
                 watches: Mutex::new(IndexMap::new()),
                 histories: Mutex::new(IndexMap::new()),
                 kept: Mutex::new(IndexMap::new()),
+                streamed: Mutex::new(IndexMap::new()),
                 readings: Mutex::new(IndexMap::new()),
                 serials: AtomicU64::new(0),
                 observer,
@@ -395,7 +438,11 @@ impl Watching {
                 let _ = signal.send(Signal::Changed);
             })
         };
-        let watcher = self.inner.ports.changes.watch(&folder, on_change)?;
+        let watcher = self.inner.ports.changes.watch(
+            &folder,
+            self.inner.streamed_flag(&record.id),
+            on_change,
+        )?;
         let reading = Reading {
             serial: self.inner.serials.fetch_add(1, Ordering::Relaxed),
             ..Reading::default()
@@ -653,42 +700,20 @@ impl Watching {
         Ok(draw::change_map(&shown, Fonts::Named).svg)
     }
 
+    pub fn set_streamed(&self, id: &str, streamed: bool) {
+        if locked(&self.inner.watches).contains_key(id) {
+            self.inner
+                .streamed_flag(id)
+                .store(streamed, Ordering::Relaxed);
+        }
+    }
+
+    pub fn shown_tab(&self, id: &str) -> Option<Shown> {
+        locked(&self.inner.watches).get(id).map(shown_of)
+    }
+
     pub fn shown(&self) -> Vec<Shown> {
-        let mut shown = locked(&self.inner.watches)
-            .values()
-            .map(|watch| {
-                let state = locked(&watch.shared.state);
-                let latest = state
-                    .outcome
-                    .clone()
-                    .filter(|_| state.built == state.listed);
-                let listing_error = match &state.files {
-                    Some(Err(error)) => Some(error.clone()),
-                    _ => None,
-                };
-                Shown {
-                    id: watch.record.id.clone(),
-                    folder: watch.record.folder.clone(),
-                    range: comparison_shown(&watch.record.comparison, state.compared.as_deref()),
-                    comparison: watch.record.comparison.clone(),
-                    branch: state.branch.clone(),
-                    building: state.answered < state.requested,
-                    error: listing_error
-                        .or_else(|| latest.as_ref().and_then(|outcome| outcome.clone().err())),
-                    version: state.listed,
-                    mapped: state.built,
-                    drawn: matches!(state.outcome, Some(Ok(_))),
-                    changed: match &state.files {
-                        Some(Ok(files)) => files.as_ref().clone(),
-                        _ => Vec::new(),
-                    },
-                    not_read: latest
-                        .and_then(Result::ok)
-                        .map(|built| built.not_read.clone())
-                        .unwrap_or_default(),
-                }
-            })
-            .collect::<Vec<Shown>>();
+        let mut shown: Vec<Shown> = locked(&self.inner.watches).values().map(shown_of).collect();
         shown.sort_by_key(|watch| watch.id.parse::<u64>().unwrap_or(u64::MAX));
         shown
     }
