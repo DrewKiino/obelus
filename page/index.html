@@ -9,7 +9,13 @@
 </head>
 <body>
 <div class="title-bar" data-tauri-drag-region></div>
-<nav class="branch-tabs" aria-label="Branches"></nav>
+<div class="tab-strip">
+  <nav class="branch-tabs" aria-label="Branches"></nav>
+  <div class="remote-picker" hidden>
+    <button type="button" class="remote-button" aria-haspopup="menu" aria-expanded="false" aria-label="Open a tab from another machine" title="Open a tab from another machine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+    <div class="remote-menu" role="menu" hidden></div>
+  </div>
+</div>
 <div class="panels">
 <aside class="panel history" data-panel="history" data-title="History" aria-label="History">
   <div class="diff-settings pane-tab-accessory">

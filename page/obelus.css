@@ -63,15 +63,32 @@ body.is-resizing-pane .pane-body { pointer-events: none; }
 .drop-hint[hidden] { display: none; }
 body.is-dragging-pane .pane-body { pointer-events: none; }
 body.is-dragging-pane .pane { cursor: grabbing; }
-.branch-tabs { flex: none; box-sizing: border-box; height: var(--branch-tabs-height); display: flex; align-items: center; gap: 4px; padding: 0 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--chrome); border-bottom: 1px solid var(--border); }
+.tab-strip { flex: none; box-sizing: border-box; height: var(--branch-tabs-height); display: flex; align-items: center; background: var(--chrome); border-bottom: 1px solid var(--border); }
+.tab-strip:has(.branch-tabs:empty):has(.remote-picker[hidden]) { display: none; }
+.branch-tabs { flex: 0 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; padding: 0 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .branch-tabs::-webkit-scrollbar { display: none; }
 .branch-tabs:empty { display: none; }
 .branch-tab { flex: none; box-sizing: border-box; height: 26px; max-width: 320px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-radius: 6px; color: var(--subtle); white-space: nowrap; cursor: default; }
 .branch-tab:hover { background: rgba(0, 0, 0, 0.05); color: var(--text); }
 .branch-tab.is-active { background: var(--raised); box-shadow: 0 0 0 1px var(--border); color: var(--text); }
+.branch-remote { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.branch-tab.is-away .branch-remote { stroke: var(--subtle); }
+.branch-tab.is-away .branch-name { color: var(--subtle); }
 .branch-name { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .branch-close { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--subtle); font-size: 14px; line-height: 1; }
 .branch-close:hover { background: rgba(0, 0, 0, 0.08); color: var(--text); }
+.remote-picker { position: relative; flex: none; padding-right: 6px; }
+.remote-button { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 6px; background: none; color: var(--subtle); }
+.remote-button:hover, .remote-button[aria-expanded="true"] { background: rgba(0, 0, 0, 0.05); color: var(--text); }
+.remote-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.remote-menu { position: absolute; top: 28px; left: 0; z-index: 30; min-width: 220px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); white-space: nowrap; }
+.remote-menu.is-right { left: auto; right: 6px; }
+.remote-menu[hidden] { display: none; }
+.remote-machine { padding: 6px 8px 2px; color: var(--subtle); font-size: 11px; }
+.remote-note { max-width: 320px; padding: 2px 8px 6px; color: var(--subtle); white-space: normal; }
+.remote-watch { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: none; border-radius: 5px; background: none; text-align: left; }
+.remote-watch:hover { background: rgba(0, 0, 0, 0.06); }
+.remote-watch span { color: var(--subtle); }
 .change-map { min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
 .change-map .canvas-viewport { flex: 1 1 0; min-height: 0; }
 .map-bar { flex: none; box-sizing: border-box; height: var(--review-bar-height); display: flex; align-items: center; gap: 4px; padding: 0 var(--strip-inset); background: var(--chrome); border-bottom: 1px solid var(--border); }

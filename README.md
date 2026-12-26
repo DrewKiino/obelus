@@ -69,6 +69,21 @@ The Obelus helper runs the watches. The helper is Obelus.app with no window, and
 - Click the menu bar icon and choose **Open Obelus** to show the window again.
 - Choose **Quit Obelus** to stop the helper. The watches start again when Obelus starts.
 
+## Tabs from other machines
+
+Obelus on one machine can show the watches of another machine. Each Obelus reads only the checkouts on its own machine and sends the results to the machines that show them.
+
+1. Install the same version of Obelus on the two machines.
+2. Make sure that `ssh <machine>` connects without a password.
+3. Connect one time: `obelus connect <machine>`. Obelus connects again each time it starts.
+
+Click **+** after the tabs to open a watch of a connected machine. Its tab has a blue wireless mark. The mark is grey while Obelus connects again.
+
+- A watch streams only while at least one machine shows it. The status line of the watch gives the names of those machines.
+- When you click × on the tab, the stream to your machine stops. The watch continues on its own machine.
+- When you change the diff in the tab, it changes for each machine that shows the watch.
+- A connection works in the two directions. Each of the two machines can show the watches of the other one.
+
 ## Comparisons
 
 A comparison tells Obelus which changes to count. Each command and each agent tool takes one. When you do not give one, Obelus uses `uncommitted`.
@@ -105,20 +120,30 @@ The **Diff Settings** button shows the diff that the watch uses, for example "Ag
 |---|---|
 | `obelus watch <folder> [<comparison>]` | Starts a watch on a git checkout |
 | `obelus diff <id> <comparison>` | Sets which changes a watch counts |
-| `obelus watches` | Lists the watches |
+| `obelus watches [<machine>]` | Lists the tabs, or the watches of a connected machine |
 | `obelus read <id>` | Prints the changed files and the change map of a watch as JSON |
 | `obelus unwatch <id>` | Stops a watch |
+| `obelus connect [<user>@]<machine>` | Connects to the Obelus of another machine over ssh |
+| `obelus disconnect <machine>` | Stops that connection and closes its tabs |
+| `obelus machines` | Lists the machines and shows if they are connected |
+| `obelus subscribe <machine>/<id>` | Opens a watch of another machine in a tab here |
+| `obelus subscribe <id> <machine>` | Opens a watch of this machine in a tab on a connected machine |
+| `obelus unsubscribe <id> [<machine>]` | Closes a tab that `subscribe` opened |
 | `obelus graph <folder> <out> [<comparison>]` | Writes `changes.json` and `change-map.svg` one time, without the helper |
 | `obelus mcp` | Gives the Obelus tools to an agent over stdio |
 
 ## Use with an agent
 
-`obelus mcp` is an MCP server with four tools:
+`obelus mcp` is an MCP server with eight tools:
 
 - `start_watching`: starts a watch on a folder with a comparison.
 - `read_changes`: reads the changed files and the change map as JSON.
 - `set_diff`: sets which changes a watch counts.
 - `stop_watching`: stops a watch.
+- `list_watches`: lists the tabs, or the watches of a connected machine.
+- `list_machines`: lists the machines and shows if they are connected.
+- `subscribe`: opens a watch in a tab on another machine, or a watch of another machine in a tab here.
+- `unsubscribe`: closes that tab.
 
 In `set_diff`, the comparison is an object with a `mode`. The modes are `onlyUncommitted`, `onlyUnpushed`, `againstDefault`, `rangeDiff`, `againstBranch` and `commits`. The tool description gives the fields of each mode.
 
@@ -135,9 +160,9 @@ The watches of an agent show in the same window as your watches.
 ```
 src/            the Obelus app, which is also the obelus command
   api/          the app and its window, CLI, MCP server, local socket
-  service/      the engine: watches and builds
+  service/      the engine: watches and builds, and the links to other machines
   domain/       watch and build records, file diffs, the traits of the app
-  infra/        git, file watcher, SQLite store, highlights
+  infra/        git, file watcher, SQLite store, highlights, ssh
 page/           the page in the window (HTML, CSS, JS), built into the binary
 icons/          the app icon (AppIcon.icon) and the menu bar icon
 

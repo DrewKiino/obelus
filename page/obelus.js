@@ -1,6 +1,7 @@
 import { forgetHistories, showHistory, whenBranchTapped, whenHistoryLoading } from "./history.js";
 import { showBusy, startPanes } from "./panes.js";
 import { call, callJson, whenChanged } from "./engine.js";
+import { isAway, remoteMark, renderRemotePicker, startRemotePicker, streamStatus } from "./remote.js";
 
 const zoomLevels = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
 const minimumZoom = zoomLevels[0];
@@ -22,7 +23,7 @@ const review = document.querySelector(".review");
 const statusLine = document.querySelector(".status-line");
 
 const pointer = { pan: null, gesture: null };
-const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", diffView: "inline", picked: { id: null, paths: new Set(), anchor: null, box: null }, folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
+const shown = { watches: [], activeId: null, listedId: null, sections: new Map(), notRead: [], views: new Map(), folded: new Set(), searchFolded: new Set(), search: "", sort: "none", diffView: "inline", loaded: false, picked: { id: null, paths: new Set(), anchor: null, box: null }, folders: new Map(), treeId: null, scrolls: new Map(), ticket: 0 };
 
 function clampZoom(zoom) {
   return Math.min(maximumZoom, Math.max(minimumZoom, zoom));
@@ -280,24 +281,30 @@ whenHistoryLoading((watchId, started) => countLoading("history", watchId, starte
 function renderBranches() {
   branchTabs.replaceChildren(...shown.watches.map((watch) => {
     const tab = document.createElement("div");
-    tab.className = "branch-tab" + (watch.id === shown.activeId ? " is-active" : "");
+    tab.className = "branch-tab" + (watch.id === shown.activeId ? " is-active" : "") + (isAway(watch) ? " is-away" : "");
     tab.dataset.id = watch.id;
-    tab.title = watch.folder;
+    tab.title = placeOf(watch);
     const branch = document.createElement("span");
     branch.className = "branch-name";
     branch.textContent = tabTitle(watch);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "branch-close";
-    close.setAttribute("aria-label", `Stop watching ${tabTitle(watch)}`);
+    close.setAttribute("aria-label", `${watch.machine ? "Close" : "Stop watching"} ${tabTitle(watch)}`);
     close.textContent = "×";
+    if (watch.machine) tab.append(remoteMark(watch));
     tab.append(branch, close);
     return tab;
   }));
   branchTabs.querySelector(".branch-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
+function placeOf(watch) {
+  return watch.machine ? `${watch.machine}:${watch.folder}` : watch.folder;
+}
+
 function statusOf(watch) {
+  if (isAway(watch)) return streamStatus(watch);
   if (watch.building) return "Drawing the changes";
   if (watch.error) return watch.error;
   return "Up to date";
@@ -309,11 +316,15 @@ function renderStatus(watch) {
     return;
   }
   const where = document.createElement("span");
-  where.textContent = `${watch.folder} ${watch.range}`;
+  where.textContent = `${placeOf(watch)} ${watch.range}`;
   const state = document.createElement("span");
   state.textContent = statusOf(watch);
   if (!watch.building && watch.error) state.className = "is-failed";
   statusLine.replaceChildren(where, state);
+  if (!watch.viewers?.length) return;
+  const viewers = document.createElement("span");
+  viewers.textContent = `Streaming to ${watch.viewers.join(", ")}`;
+  statusLine.append(viewers);
 }
 
 const reviewBar = document.querySelector(".review-bar");
@@ -1910,7 +1921,11 @@ async function refresh() {
   const ticket = ++shown.ticket;
   const watches = await callJson("list_watches");
   if (ticket !== shown.ticket) return;
+  const opened = shown.loaded ? watches.find((watch) => watch.machine && !shown.watches.some((known) => known.id === watch.id)) : null;
+  shown.loaded = true;
   shown.watches = watches;
+  if (opened) shown.activeId = opened.id;
+  renderRemotePicker().catch(() => {});
   const ids = new Set(watches.map((watch) => watch.id));
   for (const key of shown.views.keys()) if (!ids.has(key.split("\n")[0])) shown.views.delete(key);
   for (const key of shown.folded) if (!ids.has(key.split("\n")[0])) shown.folded.delete(key);
@@ -1954,7 +1969,7 @@ branchTabs.addEventListener("wheel", (event) => {
 }, { passive: false });
 
 whenBranchTapped((branch) => {
-  const watch = shown.watches.find((candidate) => candidate.branch === branch);
+  const watch = shown.watches.find((candidate) => candidate.branch === branch && candidate.machine === activeWatch()?.machine);
   if (!watch || watch.id === shown.activeId) return false;
   shown.activeId = watch.id;
   showActive(++shown.ticket);
@@ -1977,5 +1992,6 @@ if (mapBoxButtons.some((button) => button.dataset.boxes === savedSettings.map_bo
 renderMapBoxes();
 if (diffViewButtons.some((button) => button.dataset.view === savedSettings.diff_view)) shown.diffView = savedSettings.diff_view;
 renderDiffView();
+startRemotePicker({ openIds: () => new Set(shown.watches.map((watch) => watch.id)), folderName });
 whenChanged(refresh);
 await refresh();
