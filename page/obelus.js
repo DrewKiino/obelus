@@ -1149,10 +1149,15 @@ function rangeIn(cell, start, end) {
   return null;
 }
 
+function eraseHighlight(name) {
+  window.CSS?.highlights?.get(name)?.clear();
+  window.CSS?.highlights?.delete(name);
+}
+
 function paintFind() {
   if (!window.CSS?.highlights) return;
-  CSS.highlights.delete("find");
-  CSS.highlights.delete("find-current");
+  eraseHighlight("find");
+  eraseHighlight("find-current");
   if (!find.query) return;
   const ranges = [];
   let currentRange = null;
@@ -1261,7 +1266,8 @@ async function showChangeMap(watch) {
     return;
   }
   if (watch.id === changeMap.watchId && watch.mapped === changeMap.version && changeMap.boxes === changeMap.drawnBoxes) return;
-  const fresh = watch.id !== changeMap.watchId || changeMap.boxes !== changeMap.drawnBoxes;
+  const blank = changeMapCanvas.world.childElementCount === 0;
+  const fresh = blank || watch.id !== changeMap.watchId || changeMap.boxes !== changeMap.drawnBoxes;
   const boxes = changeMap.boxes;
   Object.assign(changeMap, { watchId: watch.id, version: watch.mapped, drawnBoxes: boxes });
   const drawingKey = `${watch.id}\n${boxes}`;
@@ -1284,7 +1290,7 @@ async function showChangeMap(watch) {
   changeMapCanvas.world.innerHTML = svg;
   focusMap(focusedFolders());
   if (!fresh) return;
-  changeMapCanvas.key = viewKey(watch.id, "", `change-map ${boxes}`);
+  changeMapCanvas.key = svg ? viewKey(watch.id, "", `change-map ${boxes}`) : "";
   changeMap.placed = false;
   placeChangeMap();
 }
@@ -1643,7 +1649,7 @@ function clearPointing() {
   pointing.cell = null;
   pointing.places = null;
   document.body.classList.remove("is-pointing");
-  window.CSS?.highlights?.delete("goto");
+  eraseHighlight("goto");
 }
 
 function pointAt(cell, word) {

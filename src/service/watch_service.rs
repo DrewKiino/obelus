@@ -697,6 +697,9 @@ impl Watching {
         } else {
             change_map.clone()
         };
+        if shown.boxes.is_empty() {
+            return Ok(String::new());
+        }
         Ok(draw::change_map(&shown, Fonts::Named).svg)
     }
 
