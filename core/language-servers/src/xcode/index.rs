@@ -13,6 +13,7 @@ const SOURCE_ENDING: &str = ".swift";
 const SOURCES_FILE: &str = "sources.txt";
 const UNITS_FILE: &str = "units.txt";
 const FASTER_IN_ONE_PASS: usize = 40;
+const TYPE_CHECK_FAILED: i32 = 1;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Record {
@@ -59,6 +60,23 @@ fn stamp(path: &Path) -> String {
             format!("{modified}:{}", metadata.len())
         })
         .unwrap_or_default()
+}
+
+fn first_error_of_each_file(output: &[u8]) -> IndexMap<PathBuf, String> {
+    let printed = String::from_utf8_lossy(output);
+    let mut errors = IndexMap::new();
+    for line in printed.lines() {
+        let Some((place, reason)) = line.split_once(": error: ") else {
+            continue;
+        };
+        let file = place.rsplitn(3, ':').last().unwrap_or(place);
+        if file.ends_with(SOURCE_ENDING) {
+            errors
+                .entry(PathBuf::from(file))
+                .or_insert_with(|| reason.trim().to_string());
+        }
+    }
+    errors
 }
 
 fn first_error(output: &[u8]) -> String {
@@ -144,21 +162,24 @@ fn index_in_one_pass(
         let sources = listed(folders.units.join(SOURCES_FILE), compiled.into_iter()).ok()?;
         *command.get_mut(at + 1)? = sources;
     }
-    let before: Vec<Indexed> = files
-        .iter()
-        .map(|file| Indexed {
-            stamp: stamp(file),
-            failed: None,
-        })
-        .collect();
+    let before: Vec<String> = files.iter().map(|file| stamp(file)).collect();
     let (program, rest) = command.split_first()?;
     let output = Command::new(program)
         .args(rest)
         .args(["-index-unit-output-path-filelist", &units])
         .output()
         .ok()?;
-    let indexed = files.iter().cloned().zip(before).collect();
-    output.status.success().then_some(indexed)
+    let mut errors = first_error_of_each_file(&output.stderr);
+    let only_files_with_errors_failed =
+        output.status.code() == Some(TYPE_CHECK_FAILED) && !errors.is_empty();
+    if !output.status.success() && !only_files_with_errors_failed {
+        return None;
+    }
+    let indexed = files.iter().zip(before).map(|(file, stamp)| {
+        let failed = errors.shift_remove(file);
+        (file.clone(), Indexed { stamp, failed })
+    });
+    Some(indexed.collect())
 }
 
 fn index_all(
